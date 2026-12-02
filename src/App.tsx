@@ -3462,6 +3462,10 @@ export default function App() {
                 expenses={filteredExpenses}
                 accounts={filteredAccounts}
                 transfers={filteredTransfers}
+                allIncomes={incomes}
+                allExpenses={expenses}
+                allAccounts={activeAccounts}
+                allTransfers={transfers}
                 settings={settings}
                 currency={settings.currency}
                 timeRange={timeRange}
@@ -3540,10 +3544,10 @@ export default function App() {
 
             {activeTab === 'accounts' && (
               <AccountsView
-                accounts={filteredAccounts}
-                transfers={filteredTransfers}
-                incomes={filteredIncomes}
-                expenses={filteredExpenses}
+                accounts={activeAccounts}
+                transfers={transfers}
+                incomes={incomes}
+                expenses={expenses}
                 settings={settings}
                 currency={settings.currency}
                 onAddAccount={handleAddAccount}

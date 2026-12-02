@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.18.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.19.0`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, expense budgeting and savings goal management, account-driven FX currency conversion, Google Drive spreadsheet alignment and side-by-side reconciliation, file import and ingestion, expense intelligence, biometric app security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -91,18 +91,13 @@
 
 ---
 
-## 3. GitHub File Change Summary (`v4.18.0`)
+## 3. GitHub File Change Summary (`v4.19.0`)
 
 Brief summary of changes per file for GitHub commit and release notes:
 
 | File Path | Summary of Changes for GitHub |
 | :--- | :--- |
-| `src/App.tsx` | Converted income, batch income, and expense saves to optimistic non-blocking persistence with parallel Firestore writes for settings and batch transfers; conditionally mounted EditExpenseModal, DeductionAgentModal, and CleanSheetModal only when open so closed modals use zero CPU. |
-| `src/components/FlexibleExpensesView.tsx` | Deferred live budget and account spend checks via `useDeferredValue` and removed per-keystroke vault history scans on recipient typing so entering figures and text stays instant without delay or breaks. |
-| `src/components/FloatingQuickActions.tsx` | Guarded heavy transfer, vault, and frequent-expense memos by active modal state and deferred live spend checks so browsing menus and typing in Quick Record remain fluid. |
-| `src/components/AnalyticsView.tsx` | Wrapped the top Financial Summary KPI grid in a collapsible card and set Financial Summary, Accounts: Income and Expenses, and Key Financial Performance Metrics to collapsed by default so all Analytics elements expand only on user request. |
-| `src/lib/dateFilters.ts` | Added the `Today` (`today`) preset to `TimeRangePreset`, `REDESIGNED_DATE_FILTER_OPTIONS`, and `isDateInPreset`. |
-| `src/lib/appStateRestore.ts` | Added `today` to `VALID_RANGES` so Today filter selections restore cleanly across reloads and navigation. |
-| `src/index.css` | Added `-webkit-tap-highlight-color: transparent` on interactive controls and smooth touch horizontal scroll rules for fluid mobile menu navigation. |
-| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.18.0` and prepended the `v4.18.0` release log entry. |
-| `README.md` | Updated enterprise product documentation and `v4.18.0` per-file GitHub commit change summary using `and` consistently. |
+| `src/App.tsx` | Passed unfiltered live `activeAccounts`, `transfers`, `incomes`, and `expenses` to `AccountsView` and as `allAccounts`, `allTransfers`, `allIncomes`, and `allExpenses` props to `DashboardView` so date filters never alter the Accounts menu or Overview Total Balance. |
+| `src/components/DashboardView.tsx` | Computed Total Balance and account summaries from unfiltered all-time ledger props while keeping Total Income, Total Expenses, Savings Accumulated, and recent activity lists responsive to the active date filter. |
+| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.19.0` and prepended the `v4.19.0` release log entry. |
+| `README.md` | Updated version header and `v4.19.0` per-file GitHub commit change summary using `and` consistently. |

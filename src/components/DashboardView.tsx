@@ -53,6 +53,10 @@ interface DashboardViewProps {
   expenses: FlexibleExpense[];
   accounts: FinancialAccount[];
   transfers: AccountTransfer[];
+  allIncomes?: IncomeReceipt[];
+  allExpenses?: FlexibleExpense[];
+  allAccounts?: FinancialAccount[];
+  allTransfers?: AccountTransfer[];
   settings: UserSettings;
   currency: string;
   timeRange?: TimeRangePreset;
@@ -68,6 +72,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   expenses,
   accounts,
   transfers,
+  allIncomes,
+  allExpenses,
+  allAccounts,
+  allTransfers,
   settings,
   currency,
   timeRange = 'all',
@@ -98,17 +106,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [settings.colorTheme]
   );
 
+  const balanceAccounts = allAccounts ?? accounts;
+  const balanceIncomes = allIncomes ?? incomes;
+  const balanceExpenses = allExpenses ?? expenses;
+  const balanceTransfers = allTransfers ?? transfers;
+
   const { summaries, totalCashAcrossAllAccounts, cashByCurrency } = useMemo(
     () =>
       calculateAccountSummaries(
-        accounts,
-        incomes,
-        expenses,
+        balanceAccounts,
+        balanceIncomes,
+        balanceExpenses,
         settings,
-        transfers,
+        balanceTransfers,
         fxSnapshot
       ),
-    [accounts, incomes, expenses, settings, transfers, fxSnapshot]
+    [balanceAccounts, balanceIncomes, balanceExpenses, settings, balanceTransfers, fxSnapshot]
   );
 
   const defaultAccount =
@@ -313,7 +326,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
           <div className="mt-1 text-xs text-slate-400">
-            {accounts.length} {accounts.length === 1 ? 'account' : 'accounts'}
+            {balanceAccounts.length} {balanceAccounts.length === 1 ? 'account' : 'accounts'}
           </div>
         </div>
 
