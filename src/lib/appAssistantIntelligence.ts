@@ -835,7 +835,7 @@ export function extractQueryMatchedRecords(
     .replace(/[^a-z0-9/\s-]/g, ' ')
     .split(/\s+/)
     .map((t) => t.trim())
-    .filter((t) => t.length >= 2 && !QUERY_STOP_WORDS.has(t));
+    .filter((t) => (t.length >= 3 || /^q[1-4]$/.test(t)) && !QUERY_STOP_WORDS.has(t));
 
   const keywords = Array.from(new Set(rawTokens)).slice(0, 6);
   if (keywords.length === 0) {
@@ -863,24 +863,28 @@ export function extractQueryMatchedRecords(
     (e) => e && !e.id?.startsWith('exp_ded_') && !e.id?.startsWith('exp_cut_')
   );
 
-  const matchedExpAll = standaloneExpenses.filter((e) =>
-    matchesAny(
-      `${e.recipient || ''} ${e.category || ''} ${e.subcategory || ''} ${
-        e.description || ''
-      } ${e.notes || ''} ${e.date || ''} ${formatDateDDMMYYYY(e.date)}`
+  const matchedExpAll = standaloneExpenses
+    .filter((e) =>
+      matchesAny(
+        `${e.recipient || ''} ${e.category || ''} ${e.subcategory || ''} ${
+          e.description || ''
+        } ${e.notes || ''} ${e.date || ''} ${formatDateDDMMYYYY(e.date)}`
+      )
     )
-  );
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const matchedExpenseTotal = round2(
     matchedExpAll.reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
   );
 
-  const matchedIncAll = incomes.filter((i) =>
-    matchesAny(
-      `${i.clientOrSource || ''} ${i.category || ''} ${i.notes || ''} ${
-        i.date || ''
-      } ${formatDateDDMMYYYY(i.date)}`
+  const matchedIncAll = incomes
+    .filter((i) =>
+      matchesAny(
+        `${i.clientOrSource || ''} ${i.category || ''} ${i.notes || ''} ${
+          i.date || ''
+        } ${formatDateDDMMYYYY(i.date)}`
+      )
     )
-  );
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const matchedIncomeTotal = round2(
     matchedIncAll.reduce((sum, i) => sum + (Number(i.grossAmount) || 0), 0)
   );
