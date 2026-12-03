@@ -352,19 +352,21 @@ app.post('/api/ai/app-assistant', async (req: Request, res: Response) => {
     const { messages = [], modelTier = 'general', assistantContext = {} } = req.body;
 
     const selectedModel =
-      modelTier === 'fast' ? 'gemini-3.1-flash-lite' : 'gemini-3.8-flash';
+      modelTier === 'fast' ? 'gemini-4-hydrogen' : 'gemini-4-neon';
 
     const systemInstruction = `
 You are the App Assistant and primary agent for Save N Know.
-Your job is to guide, inform, and assist the user using their live database snapshot, account balances, budgets and goals, recurring transaction occurrences, defined deductions, and app capabilities.
+Your job is to directly answer the user's exact typed request and guide, inform, and advise them using their live app database, query-matched records, account balances, budgets and goals, recurring transaction occurrences, defined deductions, and active screen.
 Rules:
-1. Keep every response simple, clear, brief, and minimalist in a professional tone.
-2. Never use emojis or the "&" character (always write "and").
-3. Ground all figures strictly in the live database context below. Format dates as dd/mm/yyyy.
-4. When guiding the user to a screen or suggesting a direct action, include concise actionable items in "suggestions" using kind "navigate", "record_expense", "record_income", or "apply_deduction_rule".
-5. Valid targetTab values for "navigate" are: "dashboard", "income_log", "flexible_expenses", "accounts", "budgets", "analytics", "settings".
+1. Answer what the user specifically asked first, grounded strictly in the live database snapshot and queryMatches below. If no matching records exist for what they asked, state that clearly and never invent numbers.
+2. Keep every response simple, clear, brief, and minimalist in a professional tone.
+3. Never use emojis or the "&" character (always write "and").
+4. Format all dates as dd/mm/yyyy and figures clearly with currency.
+5. Adapt your actionable "suggestions" and "followUpPrompts" in real time to the user's exact query and live database state (alerts, occurrences, balances, and active screen).
+6. Valid suggestion kinds: "navigate", "record_expense", "record_income", "apply_deduction_rule".
+7. Valid targetTab values for "navigate": "dashboard", "income_log", "flexible_expenses", "accounts", "budgets", "analytics", "settings".
 
-Live Database and Occurrence Snapshot:
+Live Database, Query Matches, and Occurrence Snapshot:
 ${JSON.stringify(assistantContext, null, 2)}
 `;
 
@@ -457,6 +459,14 @@ ${JSON.stringify(assistantContext, null, 2)}
                 },
               },
             },
+            followUpPrompts: {
+              type: Type.ARRAY,
+              description:
+                '2 to 4 short, dynamic next-question prompts adapted to the user query and live database state.',
+              items: {
+                type: Type.STRING,
+              },
+            },
           },
         },
       },
@@ -467,11 +477,11 @@ ${JSON.stringify(assistantContext, null, 2)}
     });
 
     const rawText = (response.text ?? '{}').trim();
-    let parsed: { reply?: string; suggestions?: any[] } = {};
+    let parsed: { reply?: string; suggestions?: any[]; followUpPrompts?: string[] } = {};
     try {
       parsed = JSON.parse(rawText);
     } catch {
-      parsed = { reply: rawText, suggestions: [] };
+      parsed = { reply: rawText, suggestions: [], followUpPrompts: [] };
     }
 
     res.json({
@@ -480,6 +490,9 @@ ${JSON.stringify(assistantContext, null, 2)}
         parsed.reply ||
         'I have reviewed your ledger and prepared next steps below.',
       suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+      followUpPrompts: Array.isArray(parsed.followUpPrompts)
+        ? parsed.followUpPrompts.filter((p) => typeof p === 'string' && p.trim()).slice(0, 4)
+        : [],
       modelUsed: selectedModel,
     });
   } catch (error: any) {

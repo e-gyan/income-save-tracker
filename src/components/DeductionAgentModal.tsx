@@ -21,6 +21,7 @@ import {
 } from '../lib/deductionIntelligence.ts';
 import {
   buildAppAssistantIntelligence,
+  extractQueryMatchedRecords,
   answerAppAssistantLocally,
   AppAssistantAction,
 } from '../lib/appAssistantIntelligence.ts';
@@ -137,6 +138,12 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
   const [modelTier, setModelTier] = useState<'general' | 'fast'>('general');
   const [chatInput, setChatInput] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [aiFollowUpPrompts, setAiFollowUpPrompts] = useState<string[]>([]);
+
+  // Reset AI follow-up overrides when live database state changes so prompts stay real-time
+  useEffect(() => {
+    setAiFollowUpPrompts([]);
+  }, [incomes.length, expenses.length, accounts.length, budgets.length, transfers.length, activeTab]);
 
   const welcomeMessage = useMemo(() => {
     const budgetPart =
@@ -348,6 +355,13 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
     setAssistantView('chat');
     setIsSending(true);
 
+    const queryMatches = extractQueryMatchedRecords(text, {
+      incomes,
+      expenses,
+      transfers,
+      intel,
+    });
+
     try {
       const res = await fetch('/api/ai/app-assistant', {
         method: 'POST',
@@ -358,7 +372,10 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
             content: m.content,
           })),
           modelTier,
-          assistantContext: intel.aiContext,
+          assistantContext: {
+            ...intel.aiContext,
+            queryMatches,
+          },
         }),
       });
 
@@ -457,6 +474,15 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
               })
           : [];
 
+        if (Array.isArray(data.followUpPrompts) && data.followUpPrompts.length > 0) {
+          setAiFollowUpPrompts(
+            data.followUpPrompts
+              .map((p: string) => String(p).replace(/\s*&\s*/g, ' and ').trim())
+              .filter(Boolean)
+              .slice(0, 4)
+          );
+        }
+
         setMessages((prev) => [
           ...prev,
           {
@@ -474,8 +500,12 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
         const local = answerAppAssistantLocally(
           text,
           intel,
-          actionableSuggestions
+          actionableSuggestions,
+          queryMatches
         );
+        if (local.followUpPrompts && local.followUpPrompts.length > 0) {
+          setAiFollowUpPrompts(local.followUpPrompts);
+        }
         setMessages((prev) => [
           ...prev,
           {
@@ -494,8 +524,12 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
       const local = answerAppAssistantLocally(
         text,
         intel,
-        actionableSuggestions
+        actionableSuggestions,
+        queryMatches
       );
+      if (local.followUpPrompts && local.followUpPrompts.length > 0) {
+        setAiFollowUpPrompts(local.followUpPrompts);
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -528,13 +562,11 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
     info: 'border-slate-200 bg-slate-100 text-slate-700',
   };
 
-  const quickPrompts = [
-    'Ledger brief',
-    'Budget status',
-    'Recurring occurrences',
-    'Top spending',
-    'Account balances',
-  ];
+  const activeModelLabel =
+    modelTier === 'fast' ? 'Gemini 4 Hydrogen' : 'Gemini 4 Neon';
+
+  const quickPrompts =
+    aiFollowUpPrompts.length > 0 ? aiFollowUpPrompts : intel.dynamicQuickPrompts;
 
   return (
     <div
@@ -555,9 +587,8 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
               </h2>
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              {intel.currentQuarter} · {accounts.length} accounts ·{' '}
-              {intel.totals.activeBudgetsCount} budgets ·{' '}
-              {intel.recurringOccurrences.length} occurrences
+              {activeModelLabel} · {intel.currentQuarter} · {accounts.length} accounts ·{' '}
+              {intel.totals.activeBudgetsCount} budgets
             </p>
           </div>
 
@@ -565,6 +596,7 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
             <div className="flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
               <button
                 type="button"
+                title="Gemini 4 Hydrogen"
                 onClick={() => setModelTier('fast')}
                 className={`rounded-md px-2 py-1 font-medium transition-colors ${
                   modelTier === 'fast'
@@ -576,6 +608,7 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
               </button>
               <button
                 type="button"
+                title="Gemini 4 Neon"
                 onClick={() => setModelTier('general')}
                 className={`rounded-md px-2 py-1 font-medium transition-colors ${
                   modelTier === 'general'

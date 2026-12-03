@@ -68,6 +68,39 @@ export interface AssistantAccountBalance {
   baseBalance: number;
 }
 
+export interface QueryMatchedRecords {
+  keywords: string[];
+  matchedExpenseCount: number;
+  matchedExpenseTotal: number;
+  matchedExpenses: {
+    date: string;
+    recipient: string;
+    category: string;
+    subcategory: string;
+    amount: number;
+    notes?: string;
+  }[];
+  matchedIncomeCount: number;
+  matchedIncomeTotal: number;
+  matchedIncomes: {
+    date: string;
+    source: string;
+    category: string;
+    grossAmount: number;
+  }[];
+  matchedAccounts: AssistantAccountBalance[];
+  matchedBudgets: {
+    name: string;
+    spent: number;
+    limit: number;
+    currency: string;
+    usagePercent: number;
+    status: string;
+  }[];
+  matchedTransferCount: number;
+  matchedTransferTotal: number;
+}
+
 export interface AppAssistantIntelligence {
   currentQuarter: 'Q1' | 'Q2' | 'Q3' | 'Q4';
   todayStr: string;
@@ -96,6 +129,7 @@ export interface AppAssistantIntelligence {
   }[];
   recurringOccurrences: DetectedOccurrence[];
   insights: ProactiveInsight[];
+  dynamicQuickPrompts: string[];
   aiContext: Record<string, unknown>;
 }
 
@@ -650,6 +684,54 @@ export function buildAppAssistantIntelligence(params: {
     })),
   };
 
+  // 8. Build real-time dynamic quick prompts that adapt as data and active screen change
+  const dynamicQuickPrompts: string[] = [];
+  const pushUniquePrompt = (prompt: string) => {
+    const clean = prompt.trim();
+    if (
+      clean &&
+      !dynamicQuickPrompts.some((p) => p.toLowerCase() === clean.toLowerCase())
+    ) {
+      dynamicQuickPrompts.push(clean);
+    }
+  };
+
+  if (exceededBudgets.length > 0) {
+    pushUniquePrompt(`Review ${exceededBudgets[0].budget.name} budget`);
+  } else if (warningBudgets.length > 0) {
+    pushUniquePrompt(`Check ${warningBudgets[0].budget.name} budget`);
+  }
+
+  if (uncategorizedCount > 0) {
+    pushUniquePrompt(`Review ${uncategorizedCount} uncategorized`);
+  }
+
+  if (recurringExpenseOccurrences.length > 0) {
+    pushUniquePrompt(`Analyze ${recurringExpenseOccurrences[0].label} spending`);
+  }
+
+  if (topCategories.length > 0) {
+    pushUniquePrompt(`Breakdown of ${topCategories[0].category}`);
+  }
+
+  if (activeTab === 'accounts') {
+    pushUniquePrompt('Compare account and vault balances');
+  } else if (activeTab === 'budgets') {
+    pushUniquePrompt('Check budget headroom');
+  } else if (activeTab === 'income_log') {
+    pushUniquePrompt(`Review ${currentQuarter} savings rate`);
+  } else if (activeTab === 'analytics') {
+    pushUniquePrompt('Summarize top spending drivers');
+  } else {
+    pushUniquePrompt('Live ledger brief');
+  }
+
+  if (dynamicQuickPrompts.length < 4) {
+    pushUniquePrompt('Account balances');
+    pushUniquePrompt('Recurring occurrences');
+    pushUniquePrompt('Budget status');
+  }
+
   return {
     currentQuarter,
     todayStr,
@@ -673,7 +755,188 @@ export function buildAppAssistantIntelligence(params: {
     topSubcategories,
     recurringOccurrences,
     insights,
+    dynamicQuickPrompts: dynamicQuickPrompts.slice(0, 5),
     aiContext,
+  };
+}
+
+const QUERY_STOP_WORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'from',
+  'that',
+  'this',
+  'what',
+  'how',
+  'much',
+  'many',
+  'show',
+  'tell',
+  'about',
+  'have',
+  'has',
+  'are',
+  'was',
+  'were',
+  'did',
+  'does',
+  'all',
+  'can',
+  'you',
+  'check',
+  'review',
+  'analyze',
+  'breakdown',
+  'summarize',
+  'give',
+  'brief',
+  'live',
+  'ledger',
+  'total',
+  'spend',
+  'spending',
+  'spent',
+  'expense',
+  'expenses',
+  'income',
+  'incomes',
+  'account',
+  'accounts',
+  'balance',
+  'balances',
+  'budget',
+  'budgets',
+  'transfer',
+  'transfers',
+  'recent',
+  'last',
+  'month',
+  'today',
+]);
+
+/**
+ * Searches the full live database for records directly matching the user's typed query
+ * so both Gemini 4 and the offline fallback ground answers in exact matching records.
+ */
+export function extractQueryMatchedRecords(
+  query: string,
+  params: {
+    incomes: IncomeReceipt[];
+    expenses: FlexibleExpense[];
+    transfers: AccountTransfer[];
+    intel: AppAssistantIntelligence;
+  }
+): QueryMatchedRecords {
+  const { incomes, expenses, transfers, intel } = params;
+  const rawTokens = query
+    .toLowerCase()
+    .replace(/[^a-z0-9/\s-]/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !QUERY_STOP_WORDS.has(t));
+
+  const keywords = Array.from(new Set(rawTokens)).slice(0, 6);
+  if (keywords.length === 0) {
+    return {
+      keywords: [],
+      matchedExpenseCount: 0,
+      matchedExpenseTotal: 0,
+      matchedExpenses: [],
+      matchedIncomeCount: 0,
+      matchedIncomeTotal: 0,
+      matchedIncomes: [],
+      matchedAccounts: [],
+      matchedBudgets: [],
+      matchedTransferCount: 0,
+      matchedTransferTotal: 0,
+    };
+  }
+
+  const matchesAny = (haystack: string) => {
+    const h = haystack.toLowerCase();
+    return keywords.some((kw) => h.includes(kw));
+  };
+
+  const standaloneExpenses = expenses.filter(
+    (e) => e && !e.id?.startsWith('exp_ded_') && !e.id?.startsWith('exp_cut_')
+  );
+
+  const matchedExpAll = standaloneExpenses.filter((e) =>
+    matchesAny(
+      `${e.recipient || ''} ${e.category || ''} ${e.subcategory || ''} ${
+        e.description || ''
+      } ${e.notes || ''} ${e.date || ''} ${formatDateDDMMYYYY(e.date)}`
+    )
+  );
+  const matchedExpenseTotal = round2(
+    matchedExpAll.reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
+  );
+
+  const matchedIncAll = incomes.filter((i) =>
+    matchesAny(
+      `${i.clientOrSource || ''} ${i.category || ''} ${i.notes || ''} ${
+        i.date || ''
+      } ${formatDateDDMMYYYY(i.date)}`
+    )
+  );
+  const matchedIncomeTotal = round2(
+    matchedIncAll.reduce((sum, i) => sum + (Number(i.grossAmount) || 0), 0)
+  );
+
+  const matchedAccounts = intel.accountBalances.filter((a) =>
+    matchesAny(`${a.name} ${a.currency} ${a.isVault ? 'vault savings' : 'operating'}`)
+  );
+
+  const matchedBudgets = intel.evaluatedBudgets
+    .filter((b) =>
+      matchesAny(
+        `${b.budget.name} ${(b.budget.subcategories || []).join(' ')} ${(
+          b.budget.categories || []
+        ).join(' ')}`
+      )
+    )
+    .map((b) => ({
+      name: b.budget.name,
+      spent: b.spentAmount,
+      limit: b.budgetLimit,
+      currency: b.budget.currency,
+      usagePercent: round2(b.usagePercentage),
+      status: b.status,
+    }));
+
+  const matchedTransAll = transfers.filter((t) =>
+    matchesAny(`${t.description || ''} ${t.date || ''} ${formatDateDDMMYYYY(t.date)}`)
+  );
+  const matchedTransferTotal = round2(
+    matchedTransAll.reduce((sum, t) => sum + (Number(t.amount) || 0), 0)
+  );
+
+  return {
+    keywords,
+    matchedExpenseCount: matchedExpAll.length,
+    matchedExpenseTotal,
+    matchedExpenses: matchedExpAll.slice(0, 12).map((e) => ({
+      date: formatDateDDMMYYYY(e.date),
+      recipient: e.recipient || e.description || e.subcategory || 'Expense',
+      category: e.category || 'Uncategorized',
+      subcategory: e.subcategory || '',
+      amount: round2(e.amount),
+      notes: e.notes || undefined,
+    })),
+    matchedIncomeCount: matchedIncAll.length,
+    matchedIncomeTotal,
+    matchedIncomes: matchedIncAll.slice(0, 10).map((i) => ({
+      date: formatDateDDMMYYYY(i.date),
+      source: i.clientOrSource || 'Income',
+      category: i.category || 'Salary',
+      grossAmount: round2(i.grossAmount),
+    })),
+    matchedAccounts: matchedAccounts.slice(0, 8),
+    matchedBudgets: matchedBudgets.slice(0, 6),
+    matchedTransferCount: matchedTransAll.length,
+    matchedTransferTotal,
   };
 }
 
@@ -684,10 +947,118 @@ export function buildAppAssistantIntelligence(params: {
 export function answerAppAssistantLocally(
   query: string,
   intel: AppAssistantIntelligence,
-  actionableSuggestions: AgentRecordAction[]
-): { reply: string; suggestions: AppAssistantAction[] } {
+  actionableSuggestions: AgentRecordAction[],
+  queryMatches?: QueryMatchedRecords
+): { reply: string; suggestions: AppAssistantAction[]; followUpPrompts?: string[] } {
   const q = query.toLowerCase();
   const { totals, currency } = intel;
+
+  // 0. Direct entity or record lookup when user asks about a specific merchant, category, account, or budget
+  if (queryMatches && queryMatches.keywords.length > 0) {
+    const hasSpecificMatch =
+      queryMatches.matchedExpenseCount > 0 ||
+      queryMatches.matchedIncomeCount > 0 ||
+      queryMatches.matchedAccounts.length > 0 ||
+      queryMatches.matchedBudgets.length > 0;
+
+    if (hasSpecificMatch) {
+      const parts: string[] = [];
+      const suggestions: AppAssistantAction[] = [];
+
+      if (queryMatches.matchedAccounts.length > 0) {
+        const accLines = queryMatches.matchedAccounts
+          .slice(0, 3)
+          .map(
+            (a) =>
+              `${a.name}${a.isVault ? ' (Vault)' : ''}: ${formatAmount(
+                a.nativeBalance,
+                a.currency
+              )}`
+          );
+        parts.push(`Matching accounts: ${accLines.join('; ')}.`);
+        suggestions.push({
+          id: `local_match_acc_${Date.now()}`,
+          kind: 'navigate',
+          targetTab: 'accounts',
+          title: 'Open Accounts',
+          summary: `${queryMatches.matchedAccounts.length} matching account${
+            queryMatches.matchedAccounts.length === 1 ? '' : 's'
+          }`,
+          reason: 'Direct match to your query',
+          actionLabel: 'Open Accounts',
+        });
+      }
+
+      if (queryMatches.matchedBudgets.length > 0) {
+        const bLines = queryMatches.matchedBudgets
+          .slice(0, 3)
+          .map(
+            (b) =>
+              `${b.name}: ${formatAmount(b.spent, b.currency)} of ${formatAmount(
+                b.limit,
+                b.currency
+              )} (${Math.round(b.usagePercent)}%)`
+          );
+        parts.push(`Matching budgets: ${bLines.join('; ')}.`);
+        suggestions.push({
+          id: `local_match_bgt_${Date.now()}`,
+          kind: 'navigate',
+          targetTab: 'budgets',
+          title: 'Open Budgets',
+          summary: `${queryMatches.matchedBudgets.length} matching tracker${
+            queryMatches.matchedBudgets.length === 1 ? '' : 's'
+          }`,
+          reason: 'Direct match to your query',
+          actionLabel: 'Open Budgets',
+        });
+      }
+
+      if (queryMatches.matchedExpenseCount > 0) {
+        const latest = queryMatches.matchedExpenses[0];
+        parts.push(
+          `Found ${queryMatches.matchedExpenseCount} matching expense${
+            queryMatches.matchedExpenseCount === 1 ? '' : 's'
+          } totaling ${formatAmount(
+            queryMatches.matchedExpenseTotal,
+            currency
+          )} (latest: ${latest.recipient} for ${formatAmount(
+            latest.amount,
+            currency
+          )} on ${latest.date}).`
+        );
+        suggestions.push({
+          id: `local_match_exp_${Date.now()}`,
+          kind: 'navigate',
+          targetTab: 'flexible_expenses',
+          title: 'View Matching Expenses',
+          summary: `${queryMatches.matchedExpenseCount} records · ${formatAmount(
+            queryMatches.matchedExpenseTotal,
+            currency
+          )}`,
+          reason: 'Direct match to your query',
+          actionLabel: 'Open Expenses',
+        });
+      }
+
+      if (queryMatches.matchedIncomeCount > 0) {
+        const latestInc = queryMatches.matchedIncomes[0];
+        parts.push(
+          `Found ${queryMatches.matchedIncomeCount} matching income record${
+            queryMatches.matchedIncomeCount === 1 ? '' : 's'
+          } totaling ${formatAmount(
+            queryMatches.matchedIncomeTotal,
+            currency
+          )} (latest: ${latestInc.source} on ${latestInc.date}).`
+        );
+      }
+
+      return {
+        reply: parts.join('\n'),
+        suggestions: suggestions.slice(0, 3),
+        followUpPrompts: intel.dynamicQuickPrompts.slice(0, 4),
+      };
+    }
+  }
 
   // 1. Budgets and goals
   if (q.includes('budget') || q.includes('goal') || q.includes('limit')) {

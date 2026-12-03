@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.19.0';
+export const APP_VERSION = '4.20.0';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.20.0',
+    date: '2026-12-03',
+    summary:
+      'Upgraded the App Assistant to Gemini 4 Neon (Standard) and Gemini 4 Hydrogen (Fast), added full-database query matching so responses answer the user exact typed text from live records, enabled real-time adaptive prompts and follow-up suggestions that evolve as ledger data and active screens change, and aligned Semantic Versioning across package.json and APP_VERSION.',
+  },
   {
     version: '4.19.0',
     date: '2026-12-02',

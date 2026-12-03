@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.19.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.20.0`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, expense budgeting and savings goal management, account-driven FX currency conversion, Google Drive spreadsheet alignment and side-by-side reconciliation, file import and ingestion, expense intelligence, biometric app security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -91,13 +91,15 @@
 
 ---
 
-## 3. GitHub File Change Summary (`v4.19.0`)
+## 3. GitHub File Change Summary (`v4.20.0`)
 
 Brief summary of changes per file for GitHub commit and release notes:
 
 | File Path | Summary of Changes for GitHub |
 | :--- | :--- |
-| `src/App.tsx` | Passed unfiltered live `activeAccounts`, `transfers`, `incomes`, and `expenses` to `AccountsView` and as `allAccounts`, `allTransfers`, `allIncomes`, and `allExpenses` props to `DashboardView` so date filters never alter the Accounts menu or Overview Total Balance. |
-| `src/components/DashboardView.tsx` | Computed Total Balance and account summaries from unfiltered all-time ledger props while keeping Total Income, Total Expenses, Savings Accumulated, and recent activity lists responsive to the active date filter. |
-| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.19.0` and prepended the `v4.19.0` release log entry. |
-| `README.md` | Updated version header and `v4.19.0` per-file GitHub commit change summary using `and` consistently. |
+| `server.ts` | Upgraded `POST /api/ai/app-assistant` to `gemini-4-neon` (Standard) and `gemini-4-hydrogen` (Fast), grounded answers in live query-matched records from the user exact typed text, and added dynamic `followUpPrompts` to the structured JSON schema. |
+| `src/lib/appAssistantIntelligence.ts` | Added `extractQueryMatchedRecords` to search the full database for entities matching the user typed query, added `dynamicQuickPrompts` that adapt in real time as budgets, occurrences, and active screens change, and upgraded `answerAppAssistantLocally` to answer specific record queries directly. |
+| `src/components/DeductionAgentModal.tsx` | Wired live query-matched records into every assistant request, replaced static prompt chips with real-time adaptive prompts and Gemini follow-ups, and displayed the active Gemini 4 model cleanly in the header. |
+| `package.json` | Aligned package Semantic Version to `4.20.0` to match `APP_VERSION` across the repository. |
+| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.20.0` and prepended the `v4.20.0` release log entry following Semantic Versioning. |
+| `README.md` | Updated version header and `v4.20.0` per-file GitHub commit change summary using `and` consistently. |
