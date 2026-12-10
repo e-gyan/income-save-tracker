@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.20.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.22.0`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, expense budgeting and savings goal management, account-driven FX currency conversion, Google Drive spreadsheet alignment and side-by-side reconciliation, file import and ingestion, expense intelligence, biometric app security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -6,6 +6,9 @@
 
 ## 1. Core Product Capabilities
 
+- **Enterprise Security and PII Protection (`piiRedaction.ts`, `server.ts`, `firestoreService.ts`, `firestore.rules`, `App.tsx`)**:
+  - Verifies Firebase ID tokens via Google public x509 certificates on cloud snapshot routes, enforces HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS), applies sliding-window rate limits, and logs only sanitized zero-PII errors.
+  - Redacts emails, phone numbers, card numbers, IBANs, tokens, and national IDs before outbound Gemini API calls, masks stored bank account numbers to their last 4 digits, enforces strict `hasOnly` field allowlists and `createdAt` immutability in Firestore Security Rules, and wipes cached financial data from browser storage on sign-out.
 - **Seamless Performance, Instant Saves, and Fluid Mobile Interactions (`App.tsx`, `FlexibleExpensesView.tsx`, `FloatingQuickActions.tsx`, `index.css`)**:
   - Optimistic non-blocking saves update local state and cache immediately while persisting to Cloud Firestore in parallel background operations.
   - Closed global modals unmount completely to avoid background computation, while heavy Quick Record memos run only when their modal is open.
@@ -61,6 +64,7 @@
 │   │   ├── colorThemes.ts              # 11 color palettes, blended light canvas tints, and schedule helper
 │   │   ├── deductionIntelligence.ts    # Full-vault debit planning, expense learning, and deduction rule suggestions
 │   │   ├── appAssistantIntelligence.ts # Live database snapshot, occurrence detection, proactive insights, and local App Assistant engine
+│   │   ├── piiRedaction.ts             # Pre-AI PII scrubber, sensitive key stripper, and last-4 bank account number masker
 │   │   ├── budgetCalculations.ts       # Multi-purpose Budgets and Goals evaluation, FX conversion rates, and recurring period creation
 │   │   └── nov24Restore.ts             # Detector for 24/11/2026 Drive and File imported transactions
 │   └── components/
@@ -91,15 +95,15 @@
 
 ---
 
-## 3. GitHub File Change Summary (`v4.20.0`)
+## 3. GitHub File Change Summary (`v4.22.0`)
 
 Brief summary of changes per file for GitHub commit and release notes:
 
 | File Path | Summary of Changes for GitHub |
 | :--- | :--- |
-| `server.ts` | Upgraded `POST /api/ai/app-assistant` to `gemini-4-neon` (Standard) and `gemini-4-hydrogen` (Fast), grounded answers in live query-matched records from the user exact typed text, and added dynamic `followUpPrompts` to the structured JSON schema. |
-| `src/lib/appAssistantIntelligence.ts` | Added `extractQueryMatchedRecords` to search the full database for entities matching the user typed query, added `dynamicQuickPrompts` that adapt in real time as budgets, occurrences, and active screens change, and upgraded `answerAppAssistantLocally` to answer specific record queries directly. |
-| `src/components/DeductionAgentModal.tsx` | Wired live query-matched records into every assistant request, replaced static prompt chips with real-time adaptive prompts and Gemini follow-ups, and displayed the active Gemini 4 model cleanly in the header. |
-| `package.json` | Aligned package Semantic Version to `4.20.0` to match `APP_VERSION` across the repository. |
-| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.20.0` and prepended the `v4.20.0` release log entry following Semantic Versioning. |
-| `README.md` | Updated version header and `v4.20.0` per-file GitHub commit change summary using `and` consistently. |
+| `src/lib/firebase.ts` | Replaced `experimentalForceLongPolling: true` with `experimentalAutoDetectLongPolling: true` so desktop and mobile browsers use fast WebChannel streaming while restrictive proxies still auto-fallback. |
+| `src/lib/firestoreService.ts` | Added atomic chunked Firestore `writeBatch` helpers (`batchSaveIncomeReceipts`, `batchSaveFlexibleExpenses`, and `batchSaveAccountTransfers`) so multi-record saves commit in a single round-trip. |
+| `src/App.tsx` | Deferred root `budgetAlertsCount` evaluation with `useDeferredValue`, removed redundant HTTP snapshot rebroadcasts inside Firestore `onSnapshot` listeners, converted remaining record mutation handlers to functional `prev => ...` updaters to prevent rapid-save overwrites, and added tracked persistence with a one-click Retry Save banner and `beforeunload` guard so no saved record is silently lost. |
+| `package.json` | Bumped package Semantic Version to `4.22.0` aligned with `APP_VERSION`. |
+| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.22.0` and prepended the `v4.22.0` reliability and performance release log entry. |
+| `README.md` | Updated version header and `v4.22.0` per-file GitHub commit change summary using `and` consistently. |

@@ -704,13 +704,25 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.20.0';
+export const APP_VERSION = '4.22.0';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.22.0',
+    date: '2026-12-10',
+    summary:
+      'Eliminated tap and save lag and prevented silent data loss by switching Firestore to auto-detected streaming transport, deferring root budget alert evaluations, removing redundant snapshot rebroadcasts, adding atomic Firestore batch writes, converting remaining state mutations to functional updaters, and surfacing a one-click Retry Save banner with beforeunload protection whenever a cloud write fails.',
+  },
+  {
+    version: '4.21.0',
+    date: '2026-12-10',
+    summary:
+      'Implemented enterprise PII protection across backend, database, AI, and client storage: verified Firebase ID tokens on cloud snapshot routes, added HTTP security headers, rate limiting, and zero-PII error logging, introduced pre-AI PII redaction and last-4 bank account number masking, hardened Firestore Security Rules with strict field allowlists and immutable createdAt checks, and wiped sensitive browser caches on sign-out.',
+  },
   {
     version: '4.20.0',
     date: '2026-12-03',

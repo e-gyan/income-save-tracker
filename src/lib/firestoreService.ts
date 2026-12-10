@@ -15,7 +15,8 @@ import {
   orderBy,
   onSnapshot,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, isFirestoreOffline, OperationType } from './firebase.ts';
+import { db, auth, handleFirestoreError, isFirestoreOffline, OperationType } from './firebase.ts';
+import { maskAccountNumber } from './piiRedaction.ts';
 import {
   UserSettings,
   IncomeReceipt,
@@ -146,6 +147,24 @@ export interface AuthenticatedCloudSnapshot {
 const cloudSnapshotSyncTimers = new Map<string, number>();
 const pendingCloudSnapshots = new Map<string, Partial<AuthenticatedCloudSnapshot>>();
 
+async function getAuthenticatedRequestHeaders(
+  baseHeaders: Record<string, string> = {}
+): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...baseHeaders };
+  try {
+    const user = auth.currentUser;
+    if (user) {
+      const idToken = await user.getIdToken();
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+    }
+  } catch {
+    // Non-blocking fallback when token cannot be refreshed offline
+  }
+  return headers;
+}
+
 export async function syncAuthenticatedCloudSnapshotToBackend(
   userId: string,
   partialSnapshot: Partial<AuthenticatedCloudSnapshot>,
@@ -171,9 +190,13 @@ export async function syncAuthenticatedCloudSnapshotToBackend(
     pendingCloudSnapshots.delete(userId);
     if (!payload) return;
     try {
+      const headers = await getAuthenticatedRequestHeaders({
+        'Content-Type': 'application/json',
+      });
+      if (!headers.Authorization) return;
       await fetch(`/api/session/cloud-snapshot/${encodeURIComponent(userId)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       });
     } catch {
@@ -198,9 +221,13 @@ export async function hydrateAuthenticatedCloudSnapshotFromBackend(
 ): Promise<AuthenticatedCloudSnapshot | null> {
   if (!userId || userId === 'default_user' || userId === 'guest_user') return null;
   try {
+    const headers = await getAuthenticatedRequestHeaders({
+      Accept: 'application/json',
+    });
+    if (!headers.Authorization) return null;
     const res = await fetch(
       `/api/session/cloud-snapshot/${encodeURIComponent(userId)}`,
-      { headers: { Accept: 'application/json' } }
+      { headers }
     );
     if (!res.ok) return null;
     const data = await res.json();
@@ -231,6 +258,59 @@ export function clearUnassignedLocalData(): void {
       localStorage.removeItem(`${LOCAL_STORAGE_KEY_PREFIX}${k}`);
       localStorage.removeItem(`${LOCAL_STORAGE_KEY_PREFIX}guest_user_${k}`);
       localStorage.removeItem(`${LOCAL_STORAGE_KEY_PREFIX}default_user_${k}`);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Cancels pending local cache timers and wipes cached ledger PII from localStorage
+ * and sessionStorage on sign-out so shared devices never retain plaintext records.
+ */
+export function clearAllSensitiveLocalCaches(): void {
+  try {
+    for (const timerId of localWriteTimers.values()) {
+      if (typeof window !== 'undefined') window.clearTimeout(timerId);
+    }
+    localWriteTimers.clear();
+    pendingLocalPayloads.clear();
+
+    for (const timerId of cloudSnapshotSyncTimers.values()) {
+      if (typeof window !== 'undefined') window.clearTimeout(timerId);
+    }
+    cloudSnapshotSyncTimers.clear();
+    pendingCloudSnapshots.clear();
+
+    if (typeof localStorage !== 'undefined') {
+      const keysToDelete: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (
+          key &&
+          (key.startsWith(LOCAL_STORAGE_KEY_PREFIX) ||
+            key.startsWith('savenknow_nav_state_') ||
+            key.startsWith('savenknow_workflow_state_'))
+        ) {
+          keysToDelete.push(key);
+        }
+      }
+      for (const key of keysToDelete) {
+        localStorage.removeItem(key);
+      }
+    }
+
+    if (typeof sessionStorage !== 'undefined') {
+      const sessionKeys: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith('savenknow_')) {
+          sessionKeys.push(key);
+        }
+      }
+      for (const key of sessionKeys) {
+        sessionStorage.removeItem(key);
+      }
     }
   } catch {
     // ignore storage errors
@@ -824,7 +904,10 @@ export async function saveFinancialAccount(userId: string, account: FinancialAcc
         Math.round(Number(account.exchangeRate || 1) * 100) / 100;
     }
     if (account.institution) docData.institution = String(account.institution).slice(0, 100);
-    if (account.accountNumber) docData.accountNumber = String(account.accountNumber).slice(0, 50);
+    if (account.accountNumber) {
+      const maskedAccNum = maskAccountNumber(account.accountNumber);
+      if (maskedAccNum) docData.accountNumber = maskedAccNum.slice(0, 50);
+    }
     if (account.isDefaultDeposit !== undefined) docData.isDefaultDeposit = Boolean(account.isDefaultDeposit);
     if (account.isVirtual !== undefined) docData.isVirtual = Boolean(account.isVirtual);
     if (account.color) docData.color = String(account.color).slice(0, 30);
@@ -1235,6 +1318,205 @@ export async function deleteFinancialBudget(
       return;
     }
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ==================== BATCH TRANSACTION WRITES (ATOMIC AND FAST) ====================
+
+export async function batchSaveIncomeReceipts(
+  userId: string,
+  receipts: IncomeReceipt[]
+): Promise<void> {
+  if (!userId || userId === 'guest_user' || receipts.length === 0) return;
+  if (receipts.length === 1) {
+    await saveIncomeReceipt(userId, receipts[0]);
+    return;
+  }
+  const CHUNK_SIZE = 400;
+  try {
+    for (let i = 0; i < receipts.length; i += CHUNK_SIZE) {
+      const chunk = receipts.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const receipt of chunk) {
+        const docData: any = {
+          userId,
+          date: String(receipt.date || '').slice(0, 30),
+          clientOrSource: String(receipt.clientOrSource || '').slice(0, 200),
+          category: String(receipt.category || 'General').slice(0, 100),
+          grossAmount: Math.max(0, Math.round(Number(receipt.grossAmount || 0) * 100) / 100),
+          receiptId: String(receipt.receiptId || '').slice(0, 100),
+          notes: String(receipt.notes || '').slice(0, 1000),
+          quarter: String(receipt.quarter || 'Q1').slice(0, 10),
+          savingsRate: Math.min(100, Math.max(0, Number(receipt.savingsRate ?? 0))),
+          accountId: String(receipt.accountId || '').slice(0, 128),
+          allocatedDeductionsJson: JSON.stringify(receipt.allocatedDeductions || []).slice(0, 49000),
+          createdAt: receipt.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        if (receipt.currency) docData.currency = String(receipt.currency).slice(0, 10);
+        if (receipt.originalGrossAmount !== undefined) {
+          docData.originalGrossAmount = Math.max(
+            0,
+            Math.round(Number(receipt.originalGrossAmount || 0) * 100) / 100
+          );
+        }
+        if (receipt.exchangeRate !== undefined) {
+          docData.exchangeRate = Math.max(
+            0,
+            Math.round(Number(receipt.exchangeRate || 1) * 100) / 100
+          );
+        }
+        if (receipt.netTransferredToAccountId) {
+          docData.netTransferredToAccountId = String(receipt.netTransferredToAccountId).slice(0, 128);
+        }
+        batch.set(doc(db, 'users', userId, 'incomes', receipt.id), docData);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    if (isFirestoreOffline(error)) {
+      console.warn('Firestore batch income save offline:', (error as any)?.message || error);
+      return;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `users/${userId}/incomes/batch`);
+  }
+}
+
+export async function batchSaveFlexibleExpenses(
+  userId: string,
+  expensesList: FlexibleExpense[]
+): Promise<void> {
+  if (!userId || userId === 'guest_user' || expensesList.length === 0) return;
+  if (expensesList.length === 1) {
+    await saveFlexibleExpense(userId, expensesList[0]);
+    return;
+  }
+  const CHUNK_SIZE = 400;
+  try {
+    for (let i = 0; i < expensesList.length; i += CHUNK_SIZE) {
+      const chunk = expensesList.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const expense of chunk) {
+        const docData: any = {
+          userId,
+          date: String(expense.date || '').slice(0, 30),
+          category: String(expense.category || 'Uncategorized').slice(0, 100),
+          amount: Math.max(0, Number(expense.amount || 0)),
+          createdAt: expense.createdAt || new Date().toISOString(),
+        };
+        const descVal = expense.notes || expense.description || expense.recipient || '';
+        if (descVal) docData.description = String(descVal).slice(0, 250);
+        if (expense.notes) docData.notes = String(expense.notes).slice(0, 250);
+        if (expense.recipient) docData.recipient = String(expense.recipient).slice(0, 150);
+        if (expense.subcategory) {
+          docData.subcategory = String(expense.subcategory).slice(0, 100);
+          const resolvedSubColor =
+            expense.subcategoryColor ||
+            resolveIntuitiveSubcategoryColor(expense.subcategory, expense.category);
+          if (resolvedSubColor) {
+            docData.subcategoryColor = String(resolvedSubColor).slice(0, 30);
+          }
+        } else if (expense.subcategoryColor) {
+          docData.subcategoryColor = String(expense.subcategoryColor).slice(0, 30);
+        }
+        if (expense.currency) docData.currency = String(expense.currency).slice(0, 10);
+        if (expense.originalAmount !== undefined) {
+          docData.originalAmount = Math.max(
+            0,
+            Math.round(Number(expense.originalAmount || 0) * 100) / 100
+          );
+        }
+        if (expense.exchangeRate !== undefined) {
+          docData.exchangeRate = Math.max(
+            0,
+            Math.round(Number(expense.exchangeRate || 1) * 100) / 100
+          );
+        }
+        if (expense.batchId) docData.batchId = String(expense.batchId).slice(0, 128);
+        if (expense.incomeReceiptId) {
+          docData.incomeReceiptId = String(expense.incomeReceiptId).slice(0, 128);
+        }
+        if (expense.accountId) docData.accountId = String(expense.accountId).slice(0, 128);
+        if (expense.vaultAction === 'debit' || expense.vaultAction === 'credit') {
+          docData.vaultAction = expense.vaultAction;
+        }
+        if (expense.linkedExpenseId) {
+          docData.linkedExpenseId = String(expense.linkedExpenseId).slice(0, 128);
+        }
+        batch.set(doc(db, 'users', userId, 'flexible_expenses', expense.id), docData);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    if (isFirestoreOffline(error)) {
+      console.warn('Firestore batch expense save offline:', (error as any)?.message || error);
+      return;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `users/${userId}/flexible_expenses/batch`);
+  }
+}
+
+export async function batchSaveAccountTransfers(
+  userId: string,
+  transfersList: AccountTransfer[]
+): Promise<void> {
+  if (!userId || userId === 'guest_user' || transfersList.length === 0) return;
+  if (transfersList.length === 1) {
+    await saveAccountTransfer(userId, transfersList[0]);
+    return;
+  }
+  const CHUNK_SIZE = 400;
+  try {
+    for (let i = 0; i < transfersList.length; i += CHUNK_SIZE) {
+      const chunk = transfersList.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const transfer of chunk) {
+        const docData: any = {
+          userId,
+          date: String(transfer.date || '').slice(0, 30),
+          sourceAccountId: String(transfer.sourceAccountId || '').slice(0, 128),
+          destinationAccountId: String(transfer.destinationAccountId || '').slice(0, 128),
+          amount: Math.max(0, Math.round(Number(transfer.amount || 0) * 100) / 100),
+          transferType: String(transfer.transferType || 'general').slice(0, 50),
+          createdAt: transfer.createdAt || new Date().toISOString(),
+        };
+        if (transfer.sourceCurrency) {
+          docData.sourceCurrency = String(transfer.sourceCurrency).slice(0, 10);
+        }
+        if (transfer.sourceAmount !== undefined) {
+          docData.sourceAmount = Math.max(
+            0,
+            Math.round(Number(transfer.sourceAmount || 0) * 100) / 100
+          );
+        }
+        if (transfer.destinationCurrency) {
+          docData.destinationCurrency = String(transfer.destinationCurrency).slice(0, 10);
+        }
+        if (transfer.destinationAmount !== undefined) {
+          docData.destinationAmount = Math.max(
+            0,
+            Math.round(Number(transfer.destinationAmount || 0) * 100) / 100
+          );
+        }
+        if (transfer.exchangeRate !== undefined) {
+          docData.exchangeRate = Math.max(
+            0,
+            Math.round(Number(transfer.exchangeRate || 1) * 100) / 100
+          );
+        }
+        if (transfer.description) docData.description = String(transfer.description).slice(0, 250);
+        if (transfer.linkedIncomeId) docData.linkedIncomeId = String(transfer.linkedIncomeId).slice(0, 128);
+        if (transfer.linkedDeductionId) docData.linkedDeductionId = String(transfer.linkedDeductionId).slice(0, 128);
+        batch.set(doc(db, 'users', userId, 'transfers', transfer.id), docData);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    if (isFirestoreOffline(error)) {
+      console.warn('Firestore batch transfer save offline:', (error as any)?.message || error);
+      return;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `users/${userId}/transfers/batch`);
   }
 }
 

@@ -2,7 +2,15 @@
  * Save N Know — Main Application Orchestrator
  */
 
-import React, { useState, useEffect, useMemo, useRef, useCallback, useTransition } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  useTransition,
+  useDeferredValue,
+} from 'react';
 import {
   auth,
   onAuthStateChanged,
@@ -71,10 +79,14 @@ import {
   saveFinancialBudget,
   deleteFinancialBudget,
   clearAllTransactionsAndTransfers,
+  batchSaveIncomeReceipts,
+  batchSaveFlexibleExpenses,
+  batchSaveAccountTransfers,
   batchDeleteTransactions,
   getLocalData,
   setLocalData,
   clearUnassignedLocalData,
+  clearAllSensitiveLocalCaches,
   syncAuthenticatedCloudSnapshotToBackend,
   hydrateAuthenticatedCloudSnapshotFromBackend,
 } from './lib/firestoreService.ts';
@@ -182,6 +194,57 @@ export default function App() {
   const [nov24RestoreNotice, setNov24RestoreNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [pendingWritesCount, setPendingWritesCount] = useState(0);
+  const [failedWrites, setFailedWrites] = useState<
+    { id: string; label: string; retry: () => Promise<void> }[]
+  >([]);
+  const [isRetryingWrites, setIsRetryingWrites] = useState(false);
+
+  const runTrackedPersistence = useCallback(
+    (label: string, task: () => Promise<void>) => {
+      setPendingWritesCount((c) => c + 1);
+      void (async () => {
+        try {
+          await task();
+        } catch (err) {
+          console.error(`${label} persistence error:`, err);
+          const failId = `fail_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          setFailedWrites((prev) => [...prev, { id: failId, label, retry: task }]);
+        } finally {
+          setPendingWritesCount((c) => Math.max(0, c - 1));
+        }
+      })();
+    },
+    []
+  );
+
+  const handleRetryFailedWrites = useCallback(async () => {
+    if (failedWrites.length === 0 || isRetryingWrites) return;
+    setIsRetryingWrites(true);
+    const snapshot = [...failedWrites];
+    const remaining: typeof failedWrites = [];
+    for (const item of snapshot) {
+      try {
+        await item.retry();
+      } catch (err) {
+        console.error(`Retry failed for ${item.label}:`, err);
+        remaining.push(item);
+      }
+    }
+    setFailedWrites(remaining);
+    setIsRetryingWrites(false);
+  }, [failedWrites, isRetryingWrites]);
+
+  // Warn before closing tab if a cloud save is still in flight or needs retry
+  useEffect(() => {
+    if (pendingWritesCount === 0 && failedWrites.length === 0) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [pendingWritesCount, failedWrites.length]);
   const [isDeductionAgentOpen, setIsDeductionAgentOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<FlexibleExpense | null>(null);
   const [expandIncomeTrigger, setExpandIncomeTrigger] = useState(0);
@@ -449,7 +512,6 @@ export default function App() {
             (items) => {
               setIncomes(items);
               setLocalData('incomes', items, uid);
-              syncAuthenticatedCloudSnapshotToBackend(uid, { incomes: items });
             },
             (err) => console.warn('Incomes subscription fallback to user cache:', err)
           );
@@ -458,7 +520,6 @@ export default function App() {
           const unsubExpenses = subscribeToFlexibleExpenses(uid, (items) => {
             setExpenses(items);
             setLocalData('expenses', items, uid);
-            syncAuthenticatedCloudSnapshotToBackend(uid, { expenses: items });
           });
           unsubs.push(unsubExpenses);
 
@@ -483,7 +544,6 @@ export default function App() {
             const merged = [...cleaned, ...missingMain];
             setAccounts(merged);
             setLocalData('accounts', merged, uid);
-            syncAuthenticatedCloudSnapshotToBackend(uid, { accounts: merged });
 
             if (missingMain.length > 0) {
               for (const m of missingMain) {
@@ -496,19 +556,18 @@ export default function App() {
           const unsubTransfers = subscribeToTransfers(uid, (items) => {
             setTransfers(items);
             setLocalData('transfers', items, uid);
-            syncAuthenticatedCloudSnapshotToBackend(uid, { transfers: items });
           });
           unsubs.push(unsubTransfers);
 
           const unsubBudgets = subscribeToBudgets(uid, (items) => {
             setBudgets(items);
             setLocalData('budgets', items, uid);
-            syncAuthenticatedCloudSnapshotToBackend(uid, { budgets: items });
           });
           unsubs.push(unsubBudgets);
         } else {
-          // Signed Out: Keep all records attached to the signed-in account and clear signed-out view
+          // Signed Out: Wipe all cached financial PII from browser storage and clear signed-out view
           clearUnassignedLocalData();
+          clearAllSensitiveLocalCaches();
           setIncomes([]);
           setExpenses([]);
           setTransfers([]);
@@ -632,23 +691,18 @@ export default function App() {
     setAccounts(nextAccounts);
     setLocalData('accounts', nextAccounts, effectiveUserId);
 
-    (async () => {
-      try {
-        if (currentUser) {
-          await Promise.all([
-            saveUserSettings(currentUser.uid, updatedSettings),
-            ...syncedVaultAccounts.map((va) =>
-              saveFinancialAccount(currentUser.uid, va)
-            ),
-            ...deletedVaultAccounts.map((delVa) =>
-              deleteFinancialAccount(currentUser.uid, delVa.id)
-            ),
-          ]);
-        }
-      } catch (err) {
-        console.error('Background settings save error:', err);
-      }
-    })();
+    if (currentUser) {
+      const uid = currentUser.uid;
+      runTrackedPersistence('Settings', async () => {
+        await Promise.all([
+          saveUserSettings(uid, updatedSettings),
+          ...syncedVaultAccounts.map((va) => saveFinancialAccount(uid, va)),
+          ...deletedVaultAccounts.map((delVa) =>
+            deleteFinancialAccount(uid, delVa.id)
+          ),
+        ]);
+      });
+    }
   };
 
   // Sync device biometric lock-on-resume preference and re-lock when returning to the PWA from background
@@ -1037,16 +1091,9 @@ export default function App() {
 
     if (currentUser) {
       const uid = currentUser.uid;
-      void (async () => {
-        try {
-          await saveIncomeReceipt(uid, newReceipt);
-          syncAuthenticatedCloudSnapshotToBackend(uid, {
-            incomes: persistedIncomes,
-          });
-        } catch (err) {
-          console.error('Income save error:', err);
-        }
-      })();
+      runTrackedPersistence('Income save', async () => {
+        await saveIncomeReceipt(uid, newReceipt);
+      });
     }
 
     return newReceipt;
@@ -1061,28 +1108,17 @@ export default function App() {
       buildStampedIncomeReceipt(r, nowMs, idx)
     );
 
-    let persistedIncomes: IncomeReceipt[] = [];
     setIncomes((prev) => {
       const next = [...newReceipts, ...prev];
-      persistedIncomes = next;
       setLocalData('incomes', next, effectiveUserId);
       return next;
     });
 
     if (currentUser) {
       const uid = currentUser.uid;
-      void (async () => {
-        try {
-          await Promise.all(
-            newReceipts.map((rec) => saveIncomeReceipt(uid, rec))
-          );
-          syncAuthenticatedCloudSnapshotToBackend(uid, {
-            incomes: persistedIncomes,
-          });
-        } catch (err) {
-          console.error('Batch income save error:', err);
-        }
-      })();
+      runTrackedPersistence(`Income batch (${newReceipts.length})`, async () => {
+        await batchSaveIncomeReceipts(uid, newReceipts);
+      });
     }
 
     return newReceipts;
@@ -1112,21 +1148,20 @@ export default function App() {
         : updatedReceipt.allocatedDeductions,
     };
 
-    const nextIncomes = incomes.map((i) =>
-      i.id === normalizedReceipt.id ? normalizedReceipt : i
-    );
-    setIncomes(nextIncomes);
-    setLocalData('incomes', nextIncomes, effectiveUserId);
+    setIncomes((prev) => {
+      const next = prev.map((i) =>
+        i.id === normalizedReceipt.id ? normalizedReceipt : i
+      );
+      setLocalData('incomes', next, effectiveUserId);
+      return next;
+    });
 
-    (async () => {
-      try {
-        if (currentUser) {
-          await saveIncomeReceipt(currentUser.uid, normalizedReceipt);
-        }
-      } catch (err) {
-        console.error('Background income update error:', err);
-      }
-    })();
+    if (currentUser) {
+      const uid = currentUser.uid;
+      runTrackedPersistence('Income update', async () => {
+        await saveIncomeReceipt(uid, normalizedReceipt);
+      });
+    }
   };
 
   const handleDeleteIncome = async (receiptId: string) => {
@@ -1229,28 +1264,17 @@ export default function App() {
       };
     });
 
-    let persistedExpenses: FlexibleExpense[] = [];
     setExpenses((prev) => {
       const next = [...newRecords, ...prev];
-      persistedExpenses = next;
       setLocalData('expenses', next, effectiveUserId);
       return next;
     });
 
     if (currentUser) {
       const uid = currentUser.uid;
-      void (async () => {
-        try {
-          await Promise.all(
-            newRecords.map((rec) => saveFlexibleExpense(uid, rec))
-          );
-          syncAuthenticatedCloudSnapshotToBackend(uid, {
-            expenses: persistedExpenses,
-          });
-        } catch (err) {
-          console.error('Expense save error:', err);
-        }
-      })();
+      runTrackedPersistence(`Expense save (${newRecords.length})`, async () => {
+        await batchSaveFlexibleExpenses(uid, newRecords);
+      });
     }
   };
 
@@ -1289,13 +1313,14 @@ export default function App() {
         : updatedExpense.subcategoryColor,
     };
 
-    const exists = expenses.some((e) => e.id === normalized.id);
-    const nextExpenses = exists
-      ? expenses.map((e) => (e.id === normalized.id ? normalized : e))
-      : [normalized, ...expenses];
-
-    setExpenses(nextExpenses);
-    setLocalData('expenses', nextExpenses, effectiveUserId);
+    setExpenses((prev) => {
+      const exists = prev.some((e) => e.id === normalized.id);
+      const next = exists
+        ? prev.map((e) => (e.id === normalized.id ? normalized : e))
+        : [normalized, ...prev];
+      setLocalData('expenses', next, effectiveUserId);
+      return next;
+    });
 
     // Sync with backend endpoint and Firestore
     fetch('/api/expenses/update', {
@@ -1308,15 +1333,12 @@ export default function App() {
       }),
     }).catch(() => {});
 
-    (async () => {
-      try {
-        if (currentUser) {
-          await saveFlexibleExpense(currentUser.uid, normalized);
-        }
-      } catch (err) {
-        console.error('Expense update error:', err);
-      }
-    })();
+    if (currentUser) {
+      const uid = currentUser.uid;
+      runTrackedPersistence('Expense update', async () => {
+        await saveFlexibleExpense(uid, normalized);
+      });
+    }
   };
 
   const handleMoveSubcategory = async (
@@ -2174,19 +2196,18 @@ export default function App() {
       userId: effectiveUserId,
       createdAt: new Date().toISOString(),
     };
-    const nextTransfers = [newTransfer, ...transfers];
-    setTransfers(nextTransfers);
-    setLocalData('transfers', nextTransfers, effectiveUserId);
+    setTransfers((prev) => {
+      const next = [newTransfer, ...prev];
+      setLocalData('transfers', next, effectiveUserId);
+      return next;
+    });
 
-    (async () => {
-      try {
-        if (currentUser) {
-          await saveAccountTransfer(effectiveUserId, newTransfer);
-        }
-      } catch (err) {
-        console.error('Transfer save error:', err);
-      }
-    })();
+    if (currentUser) {
+      const uid = currentUser.uid;
+      runTrackedPersistence('Transfer save', async () => {
+        await saveAccountTransfer(uid, newTransfer);
+      });
+    }
   };
 
   const handleAddTransfers = async (
@@ -2200,37 +2221,33 @@ export default function App() {
       userId: effectiveUserId,
       createdAt: new Date(nowMs + index).toISOString(),
     }));
-    const nextTransfers = [...newRecords, ...transfers];
-    setTransfers(nextTransfers);
-    setLocalData('transfers', nextTransfers, effectiveUserId);
+    setTransfers((prev) => {
+      const next = [...newRecords, ...prev];
+      setLocalData('transfers', next, effectiveUserId);
+      return next;
+    });
 
-    (async () => {
-      try {
-        if (currentUser) {
-          await Promise.all(
-            newRecords.map((rec) => saveAccountTransfer(effectiveUserId, rec))
-          );
-        }
-      } catch (err) {
-        console.error('Batch transfer save error:', err);
-      }
-    })();
+    if (currentUser) {
+      const uid = currentUser.uid;
+      runTrackedPersistence(`Transfer batch (${newRecords.length})`, async () => {
+        await batchSaveAccountTransfers(uid, newRecords);
+      });
+    }
   };
 
   const handleDeleteTransfer = async (id: string) => {
-    const nextTransfers = transfers.filter((t) => t.id !== id);
-    setTransfers(nextTransfers);
-    setLocalData('transfers', nextTransfers, effectiveUserId);
+    setTransfers((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      setLocalData('transfers', next, effectiveUserId);
+      return next;
+    });
 
-    (async () => {
-      try {
-        if (currentUser) {
-          await deleteAccountTransfer(effectiveUserId, id);
-        }
-      } catch (err) {
-        console.error('Transfer delete error:', err);
-      }
-    })();
+    if (currentUser) {
+      const uid = currentUser.uid;
+      runTrackedPersistence('Transfer delete', async () => {
+        await deleteAccountTransfer(uid, id);
+      });
+    }
   };
 
   // Automatically reconcile budgets and goals when their active period elapses
@@ -2849,17 +2866,23 @@ export default function App() {
     }));
   }, [activeAccounts, timeRange, customDateRange]);
 
+  const deferredBudgets = useDeferredValue(budgets);
+  const deferredExpensesForAlerts = useDeferredValue(expenses);
+  const deferredIncomesForAlerts = useDeferredValue(incomes);
+  const deferredTransfersForAlerts = useDeferredValue(transfers);
+
   const budgetAlertsCount = useMemo(() => {
+    if (deferredBudgets.length === 0) return 0;
     const evaluations = evaluateAllBudgets(
-      budgets,
-      expenses,
-      incomes,
+      deferredBudgets,
+      deferredExpensesForAlerts,
+      deferredIncomesForAlerts,
       activeAccounts,
       settings,
       undefined,
       new Date(),
       false,
-      transfers
+      deferredTransfersForAlerts
     );
     return evaluations.filter(
       (ev) =>
@@ -2869,7 +2892,14 @@ export default function App() {
           ev.status === 'at_limit' ||
           ev.status === 'warning')
     ).length;
-  }, [budgets, expenses, incomes, activeAccounts, settings, transfers]);
+  }, [
+    deferredBudgets,
+    deferredExpensesForAlerts,
+    deferredIncomesForAlerts,
+    activeAccounts,
+    settings,
+    deferredTransfersForAlerts,
+  ]);
 
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const swipeStartXRef = useRef<number | null>(null);
@@ -3374,6 +3404,33 @@ export default function App() {
       >
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-6">
           <main className="w-full min-w-0">
+            {failedWrites.length > 0 && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+                <span className="font-medium">
+                  {failedWrites.length}{' '}
+                  {failedWrites.length === 1 ? 'save did' : 'saves did'} not sync to the cloud (
+                  {failedWrites.map((f) => f.label).slice(0, 2).join(', ')}). Tap Retry to keep your data safe.
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isRetryingWrites}
+                    onClick={() => void handleRetryFailedWrites()}
+                    className="rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                  >
+                    {isRetryingWrites ? 'Retrying...' : 'Retry Save'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFailedWrites([])}
+                    className="rounded-md border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-800 hover:bg-rose-100"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
             {nov24RestoreNotice && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
                 <span className="font-medium">{nov24RestoreNotice}</span>

@@ -55,8 +55,8 @@ try {
   // Ignore if unsupported
 }
 
-// CRITICAL: Initialize Firestore with persistent IndexedDB offline cache and forced HTTPS long polling
-// so Cloud Run / iframe proxies connect immediately without waiting 10s for WebChannel fallback.
+// Initialize Firestore with persistent IndexedDB offline cache and auto-detected long polling
+// so standard browsers use fast WebChannel streaming while restrictive proxies still connect cleanly.
 function createPersistentFirestore() {
   try {
     return initializeFirestore(
@@ -65,7 +65,7 @@ function createPersistentFirestore() {
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
       },
       effectiveFirebaseConfig.firestoreDatabaseId
     );

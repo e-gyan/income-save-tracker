@@ -1,4 +1,82 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// All user data is strictly isolated under /users/{userId}/...
+//
+// Subcollection: /users/{userId}/settings/{settingId}
+//   - userId: string (required, immutable, == userId)
+//   - currency: string (required, <= 10 chars)
+//   - totalsCurrencyMode: string (optional, <= 20 chars)
+//   - themeMode: string (optional, <= 30 chars)
+//   - colorTheme: string (optional, <= 50 chars)
+//   - accountingFigureColorsEnabled: bool (optional)
+//   - positiveFigureColor: string (optional, <= 30 chars)
+//   - negativeFigureColor: string (optional, <= 30 chars)
+//   - subscriptionFee: number (optional, >= 0)
+//   - dataBundleFee: number (optional, >= 0)
+//   - projectBuildingsRate: number (optional, >= 0)
+//   - customCuts: string (optional, JSON <= 50000 chars)
+//   - savingsBuckets: string (optional, JSON <= 50000 chars)
+//   - quarterlyRates: string (optional, JSON <= 10000 chars)
+//   - incomeCategories: string (optional, JSON <= 20000 chars)
+//   - incomeSources: string (optional, JSON <= 20000 chars)
+//   - incomeOrigins: string (optional, JSON <= 20000 chars)
+//   - expenseCategories: string (optional, JSON <= 50000 chars)
+//   - expenseCategoryPreferences: string (optional, JSON <= 50000 chars)
+//   - vaultCustodianAccounts: string (optional, JSON <= 20000 chars)
+//   - accountTypes: string (optional, JSON <= 20000 chars)
+//   - defaultAccountId: string (optional, <= 128 chars)
+//   - askNetIncomeTransfer: bool (optional)
+//   - defaultNetIncomeAccountId: string (optional, <= 128 chars)
+//   - autoDebitSavingsVaults: bool (optional)
+//   - biometricLockEnabled: bool (optional)
+//   - biometricLockOnResume: bool (optional)
+//   - updatedAt: string (optional, <= 50 chars)
+//
+// Subcollection: /users/{userId}/accounts/{accountId}
+//   - userId, name, type, initialBalance (required)
+//   - currency, originalInitialBalance, exchangeRate, accountNumber (<= 50),
+//     institution, isDefaultDeposit, isVirtual, color, description,
+//     linkedSavingsBucketId, custodianAccountId, createdAt (immutable), updatedAt
+//
+// Subcollection: /users/{userId}/transfers/{transferId}
+//   - userId, date, sourceAccountId, destinationAccountId, amount (>= 0), transferType (required)
+//   - sourceCurrency, sourceAmount (>= 0), destinationCurrency, destinationAmount (>= 0),
+//     exchangeRate (>= 0), description, linkedIncomeId, linkedDeductionId, createdAt (immutable)
+//
+// Subcollection: /users/{userId}/incomes/{incomeId}
+//   - userId, date, clientOrSource, grossAmount (>= 0) (required)
+//   - currency, originalGrossAmount (>= 0), exchangeRate (>= 0), category, receiptId,
+//     notes, quarter, savingsRate (0..100), accountId, netTransferredToAccountId,
+//     allocatedDeductionsJson, allowSubscription, allowData, allowProjects,
+//     allowPartnership, createdAt (immutable), updatedAt
+//
+// Subcollection: /users/{userId}/flexible_expenses/{expenseId}
+//   - userId, date, category, amount (>= 0) (required)
+//   - currency, originalAmount (>= 0), exchangeRate (>= 0), subcategory,
+//     subcategoryColor, recipient, description, notes, incomeReceiptId, accountId,
+//     batchId, vaultAction, linkedExpenseId, createdAt (immutable), updatedAt
+//
+// Subcollection: /users/{userId}/forecasts/{forecastId}
+//   - userId, monthIndex (1..12), expectedGross (>= 0), expectedReceiptCount (>= 0) (required)
+//   - monthName, notes, updatedAt
+//
+// Subcollection: /users/{userId}/budgets/{budgetId}
+//   - userId, name, periodType, scopeType, subcategoriesJson, currency, amount (>= 0) (required)
+//   - purposeType, goalCause, goalSourceType, customStartDate, customEndDate,
+//     activePeriodStart, activePeriodEnd, autoRecreate, recreateDays (>= 0),
+//     parentRecurringBudgetId, isArchivedPeriod, isExpiredDisabled, categoriesJson,
+//     accountId, alertThresholdPercent (1..100), color, notes, createdAt (immutable), updatedAt
+//
+// Subcollection: /users/{userId}/revisions/{revisionId} (immutable audit snapshots)
+//   - userId, versionNumber (>= 1), actionType, summary (required)
+//   - snapshotData (<= 500000 chars), timestamp (<= 50 chars)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -28,23 +106,104 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // Ensure createdAt cannot be altered or removed on update when present on existing doc
+    function createdAtUnchanged() {
+      return !('createdAt' in existing()) ||
+             ('createdAt' in incoming() && incoming().createdAt == existing().createdAt);
+    }
+
     // Validation for UserSettings
     function isValidUserSettings(data, userId) {
       return data.keys().hasAll(['userId', 'currency']) &&
+             data.keys().hasOnly([
+               'userId',
+               'currency',
+               'totalsCurrencyMode',
+               'themeMode',
+               'colorTheme',
+               'accountingFigureColorsEnabled',
+               'positiveFigureColor',
+               'negativeFigureColor',
+               'subscriptionFee',
+               'dataBundleFee',
+               'projectBuildingsRate',
+               'customCuts',
+               'savingsBuckets',
+               'quarterlyRates',
+               'incomeCategories',
+               'incomeSources',
+               'incomeOrigins',
+               'expenseCategories',
+               'expenseCategoryPreferences',
+               'vaultCustodianAccounts',
+               'accountTypes',
+               'defaultAccountId',
+               'askNetIncomeTransfer',
+               'defaultNetIncomeAccountId',
+               'autoDebitSavingsVaults',
+               'biometricLockEnabled',
+               'biometricLockOnResume',
+               'updatedAt'
+             ]) &&
              data.userId == userId &&
-             data.currency is string && data.currency.size() <= 10;
+             data.currency is string && data.currency.size() <= 10 &&
+             (!('totalsCurrencyMode' in data) || (data.totalsCurrencyMode is string && data.totalsCurrencyMode.size() <= 20)) &&
+             (!('themeMode' in data) || (data.themeMode is string && data.themeMode.size() <= 30)) &&
+             (!('colorTheme' in data) || (data.colorTheme is string && data.colorTheme.size() <= 50)) &&
+             (!('accountingFigureColorsEnabled' in data) || (data.accountingFigureColorsEnabled is bool)) &&
+             (!('positiveFigureColor' in data) || (data.positiveFigureColor is string && data.positiveFigureColor.size() <= 30)) &&
+             (!('negativeFigureColor' in data) || (data.negativeFigureColor is string && data.negativeFigureColor.size() <= 30)) &&
+             (!('subscriptionFee' in data) || (data.subscriptionFee is number && data.subscriptionFee >= 0)) &&
+             (!('dataBundleFee' in data) || (data.dataBundleFee is number && data.dataBundleFee >= 0)) &&
+             (!('projectBuildingsRate' in data) || (data.projectBuildingsRate is number && data.projectBuildingsRate >= 0)) &&
+             (!('customCuts' in data) || (data.customCuts is string && data.customCuts.size() <= 50000)) &&
+             (!('savingsBuckets' in data) || (data.savingsBuckets is string && data.savingsBuckets.size() <= 50000)) &&
+             (!('quarterlyRates' in data) || (data.quarterlyRates is string && data.quarterlyRates.size() <= 10000)) &&
+             (!('incomeCategories' in data) || (data.incomeCategories is string && data.incomeCategories.size() <= 20000)) &&
+             (!('incomeSources' in data) || (data.incomeSources is string && data.incomeSources.size() <= 20000)) &&
+             (!('incomeOrigins' in data) || (data.incomeOrigins is string && data.incomeOrigins.size() <= 20000)) &&
+             (!('expenseCategories' in data) || (data.expenseCategories is string && data.expenseCategories.size() <= 50000)) &&
+             (!('expenseCategoryPreferences' in data) || (data.expenseCategoryPreferences is string && data.expenseCategoryPreferences.size() <= 50000)) &&
+             (!('vaultCustodianAccounts' in data) || (data.vaultCustodianAccounts is string && data.vaultCustodianAccounts.size() <= 20000)) &&
+             (!('accountTypes' in data) || (data.accountTypes is string && data.accountTypes.size() <= 20000)) &&
+             (!('defaultAccountId' in data) || (data.defaultAccountId is string && data.defaultAccountId.size() <= 128)) &&
+             (!('askNetIncomeTransfer' in data) || (data.askNetIncomeTransfer is bool)) &&
+             (!('defaultNetIncomeAccountId' in data) || (data.defaultNetIncomeAccountId is string && data.defaultNetIncomeAccountId.size() <= 128)) &&
+             (!('autoDebitSavingsVaults' in data) || (data.autoDebitSavingsVaults is bool)) &&
+             (!('biometricLockEnabled' in data) || (data.biometricLockEnabled is bool)) &&
+             (!('biometricLockOnResume' in data) || (data.biometricLockOnResume is bool)) &&
+             (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50));
     }
 
     // Validation for FinancialAccount
     function isValidFinancialAccount(data, userId) {
       return data.keys().hasAll(['userId', 'name', 'type', 'initialBalance']) &&
+             data.keys().hasOnly([
+               'userId',
+               'name',
+               'type',
+               'initialBalance',
+               'currency',
+               'originalInitialBalance',
+               'exchangeRate',
+               'accountNumber',
+               'institution',
+               'isDefaultDeposit',
+               'isVirtual',
+               'color',
+               'description',
+               'linkedSavingsBucketId',
+               'custodianAccountId',
+               'createdAt',
+               'updatedAt'
+             ]) &&
              data.userId == userId &&
              data.name is string && data.name.size() <= 100 &&
              data.type is string && data.type.size() <= 100 &&
              data.initialBalance is number &&
              (!('currency' in data) || (data.currency is string && data.currency.size() <= 10)) &&
              (!('originalInitialBalance' in data) || (data.originalInitialBalance is number)) &&
-             (!('exchangeRate' in data) || (data.exchangeRate is number)) &&
+             (!('exchangeRate' in data) || (data.exchangeRate is number && data.exchangeRate >= 0)) &&
              (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 50)) &&
              (!('institution' in data) || (data.institution is string && data.institution.size() <= 100)) &&
              (!('isDefaultDeposit' in data) || (data.isDefaultDeposit is bool)) &&
@@ -60,6 +219,23 @@ service cloud.firestore {
     // Validation for AccountTransfer
     function isValidAccountTransfer(data, userId) {
       return data.keys().hasAll(['userId', 'date', 'sourceAccountId', 'destinationAccountId', 'amount', 'transferType']) &&
+             data.keys().hasOnly([
+               'userId',
+               'date',
+               'sourceAccountId',
+               'destinationAccountId',
+               'amount',
+               'transferType',
+               'sourceCurrency',
+               'sourceAmount',
+               'destinationCurrency',
+               'destinationAmount',
+               'exchangeRate',
+               'description',
+               'linkedIncomeId',
+               'linkedDeductionId',
+               'createdAt'
+             ]) &&
              data.userId == userId &&
              data.date is string && data.date.size() <= 30 &&
              data.sourceAccountId is string && data.sourceAccountId.size() <= 128 &&
@@ -80,6 +256,29 @@ service cloud.firestore {
     // Validation for IncomeReceipt
     function isValidIncomeReceipt(data, userId) {
       return data.keys().hasAll(['userId', 'date', 'clientOrSource', 'grossAmount']) &&
+             data.keys().hasOnly([
+               'userId',
+               'date',
+               'clientOrSource',
+               'grossAmount',
+               'currency',
+               'originalGrossAmount',
+               'exchangeRate',
+               'category',
+               'receiptId',
+               'notes',
+               'quarter',
+               'savingsRate',
+               'accountId',
+               'netTransferredToAccountId',
+               'allocatedDeductionsJson',
+               'allowSubscription',
+               'allowData',
+               'allowProjects',
+               'allowPartnership',
+               'createdAt',
+               'updatedAt'
+             ]) &&
              data.userId == userId &&
              data.date is string && data.date.size() <= 30 &&
              data.clientOrSource is string && data.clientOrSource.size() <= 200 &&
@@ -106,6 +305,27 @@ service cloud.firestore {
     // Validation for FlexibleExpense
     function isValidFlexibleExpense(data, userId) {
       return data.keys().hasAll(['userId', 'date', 'category', 'amount']) &&
+             data.keys().hasOnly([
+               'userId',
+               'date',
+               'category',
+               'amount',
+               'currency',
+               'originalAmount',
+               'exchangeRate',
+               'subcategory',
+               'subcategoryColor',
+               'recipient',
+               'description',
+               'notes',
+               'incomeReceiptId',
+               'accountId',
+               'batchId',
+               'vaultAction',
+               'linkedExpenseId',
+               'createdAt',
+               'updatedAt'
+             ]) &&
              data.userId == userId &&
              data.date is string && data.date.size() <= 30 &&
              data.category is string && data.category.size() <= 100 &&
@@ -136,7 +356,8 @@ service cloud.firestore {
              data.expectedGross is number && data.expectedGross >= 0 &&
              data.expectedReceiptCount is number && data.expectedReceiptCount >= 0 &&
              (!('monthName' in data) || (data.monthName is string && data.monthName.size() <= 50)) &&
-             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50));
     }
 
     // Validation for RevisionEntry
@@ -147,12 +368,41 @@ service cloud.firestore {
              data.versionNumber is number && data.versionNumber >= 1 &&
              data.actionType is string && data.actionType.size() <= 50 &&
              data.summary is string && data.summary.size() <= 300 &&
-             (!('snapshotData' in data) || (data.snapshotData is string && data.snapshotData.size() <= 500000));
+             (!('snapshotData' in data) || (data.snapshotData is string && data.snapshotData.size() <= 500000)) &&
+             (!('timestamp' in data) || (data.timestamp is string && data.timestamp.size() <= 50));
     }
 
     // Validation for FinancialBudget
     function isValidFinancialBudget(data, userId) {
       return data.keys().hasAll(['userId', 'name', 'periodType', 'scopeType', 'subcategoriesJson', 'currency', 'amount']) &&
+             data.keys().hasOnly([
+               'userId',
+               'name',
+               'purposeType',
+               'goalCause',
+               'goalSourceType',
+               'periodType',
+               'scopeType',
+               'subcategoriesJson',
+               'currency',
+               'amount',
+               'customStartDate',
+               'customEndDate',
+               'activePeriodStart',
+               'activePeriodEnd',
+               'autoRecreate',
+               'recreateDays',
+               'parentRecurringBudgetId',
+               'isArchivedPeriod',
+               'isExpiredDisabled',
+               'categoriesJson',
+               'accountId',
+               'alertThresholdPercent',
+               'color',
+               'notes',
+               'createdAt',
+               'updatedAt'
+             ]) &&
              data.userId == userId &&
              data.name is string && data.name.size() <= 150 &&
              (!('purposeType' in data) || (data.purposeType is string && data.purposeType.size() <= 20)) &&
@@ -192,7 +442,8 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(settingId) && isValidUserSettings(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(settingId) &&
                          isValidUserSettings(incoming(), userId) &&
-                         incoming().userId == existing().userId;
+                         incoming().userId == existing().userId &&
+                         createdAtUnchanged();
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(settingId);
       }
 
@@ -203,7 +454,8 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(incomeId) && isValidIncomeReceipt(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(incomeId) &&
                          isValidIncomeReceipt(incoming(), userId) &&
-                         incoming().userId == existing().userId;
+                         incoming().userId == existing().userId &&
+                         createdAtUnchanged();
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(incomeId);
       }
 
@@ -214,7 +466,8 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(expenseId) && isValidFlexibleExpense(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(expenseId) &&
                          isValidFlexibleExpense(incoming(), userId) &&
-                         incoming().userId == existing().userId;
+                         incoming().userId == existing().userId &&
+                         createdAtUnchanged();
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(expenseId);
       }
 
@@ -225,7 +478,8 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(forecastId) && isValidForecastEntry(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(forecastId) &&
                          isValidForecastEntry(incoming(), userId) &&
-                         incoming().userId == existing().userId;
+                         incoming().userId == existing().userId &&
+                         createdAtUnchanged();
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(forecastId);
       }
 
@@ -236,7 +490,8 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(accountId) && isValidFinancialAccount(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(accountId) &&
                          isValidFinancialAccount(incoming(), userId) &&
-                         incoming().userId == existing().userId;
+                         incoming().userId == existing().userId &&
+                         createdAtUnchanged();
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(accountId);
       }
 
@@ -247,7 +502,8 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(transferId) && isValidAccountTransfer(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(transferId) &&
                          isValidAccountTransfer(incoming(), userId) &&
-                         incoming().userId == existing().userId;
+                         incoming().userId == existing().userId &&
+                         createdAtUnchanged();
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(transferId);
       }
 
@@ -258,7 +514,8 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(budgetId) && isValidFinancialBudget(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(budgetId) &&
                          isValidFinancialBudget(incoming(), userId) &&
-                         incoming().userId == existing().userId;
+                         incoming().userId == existing().userId &&
+                         createdAtUnchanged();
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(budgetId);
       }
 

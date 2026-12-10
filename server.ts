@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as XLSX from 'xlsx';
+import { redactPiiDeep, redactPiiText } from './src/lib/piiRedaction.ts';
 
 dotenv.config();
 
@@ -13,9 +14,171 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
 const port = Number(process.env.PORT) || 3000;
 const FIREBASE_PROJECT_ID =
   process.env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0061014295';
+
+// Standard HTTP security headers across all responses
+app.use((req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+  res.setHeader('X-XSS-Protection', '0');
+  if (
+    process.env.NODE_ENV === 'production' ||
+    req.headers['x-forwarded-proto'] === 'https'
+  ) {
+    res.setHeader(
+      'Strict-Transport-Security',
+      'max-age=31536000; includeSubDomains'
+    );
+  }
+  next();
+});
+
+// Zero-PII sanitized server error logger
+function logSanitizedError(scope: string, err: unknown): void {
+  const rawMsg =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+      ? err
+      : 'Unexpected server error';
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? ` [code=${String((err as any).code)}]`
+      : '';
+  console.error(`[${scope}]${code} ${redactPiiText(rawMsg).slice(0, 300)}`);
+}
+
+// Verified Firebase ID Token validation using Google's official x509 public certs
+interface CertCache {
+  certs: Record<string, string>;
+  expiresAtMs: number;
+}
+let firebaseCertCache: CertCache | null = null;
+
+async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (firebaseCertCache && now < firebaseCertCache.expiresAtMs) {
+    return firebaseCertCache.certs;
+  }
+  const resp = await fetch(
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+  );
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch Firebase public keys (${resp.status})`);
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+  const ttlSec = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
+  firebaseCertCache = {
+    certs,
+    expiresAtMs: now + ttlSec * 1000,
+  };
+  return certs;
+}
+
+function decodeBase64UrlJson(segment: string): any {
+  const padded = segment.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const jsonStr = Buffer.from(padded + '='.repeat(padLen), 'base64').toString('utf8');
+  return JSON.parse(jsonStr);
+}
+
+async function verifyFirebaseIdToken(
+  authHeader?: string
+): Promise<{ uid: string } | null> {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+
+  try {
+    const [headerB64, payloadB64, sigB64] = parts;
+    const header = decodeBase64UrlJson(headerB64);
+    const payload = decodeBase64UrlJson(payloadB64);
+
+    if (header?.alg !== 'RS256' || typeof header?.kid !== 'string') {
+      return null;
+    }
+
+    const certs = await getFirebasePublicCerts();
+    const cert = certs[header.kid];
+    if (!cert) return null;
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+
+    const sigPadded = sigB64.replace(/-/g, '+').replace(/_/g, '/');
+    const sigPadLen = (4 - (sigPadded.length % 4)) % 4;
+    const sigBuf = Buffer.from(sigPadded + '='.repeat(sigPadLen), 'base64');
+    if (!verifier.verify(cert, sigBuf)) {
+      return null;
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+    if (
+      payload?.aud !== FIREBASE_PROJECT_ID ||
+      payload?.iss !== expectedIss ||
+      typeof payload?.sub !== 'string' ||
+      !payload.sub.trim() ||
+      typeof payload?.exp !== 'number' ||
+      payload.exp <= nowSec ||
+      typeof payload?.iat !== 'number' ||
+      payload.iat > nowSec + 300
+    ) {
+      return null;
+    }
+
+    return { uid: payload.sub.trim() };
+  } catch {
+    return null;
+  }
+}
+
+// Sliding-window in-memory rate limiter for AI, import, and Drive endpoints
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const now = Date.now();
+    const ip =
+      String(req.headers['x-forwarded-for'] || req.ip || 'unknown')
+        .split(',')[0]
+        .trim();
+    const key = `${req.baseUrl || req.path}:${ip}`;
+    const existing = buckets.get(key);
+    if (!existing || now >= existing.resetAt) {
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      if (buckets.size > 5000) {
+        for (const [k, v] of buckets.entries()) {
+          if (now >= v.resetAt) buckets.delete(k);
+        }
+      }
+      return next();
+    }
+    if (existing.count >= maxRequests) {
+      return res.status(429).json({
+        success: false,
+        error: 'Too many requests. Please wait a moment and try again.',
+      });
+    }
+    existing.count += 1;
+    return next();
+  };
+}
+
+const aiRateLimiter = createRateLimiter(60, 10 * 60 * 1000);
+const ioRateLimiter = createRateLimiter(120, 10 * 60 * 1000);
+
+app.use('/api/ai', aiRateLimiter);
+app.use('/api/import', ioRateLimiter);
+app.use('/api/drive', ioRateLimiter);
 
 // Reverse-proxy Firebase Auth handler routes (/__/auth/* and /__/firebase/*)
 // so same-origin OAuth redirects and popups resolve cleanly on Render.
@@ -214,6 +377,8 @@ app.post('/api/ai/chat-deductions', async (req: Request, res: Response) => {
   try {
     const ai = getAiClient();
     const { messages = [], modelTier = 'general', financialContext = {} } = req.body;
+    const safeMessages = redactPiiDeep(messages);
+    const safeContext = redactPiiDeep(financialContext);
 
     const selectedModel =
       modelTier === 'fast' ? 'gemini-3.1-flash-lite' : 'gemini-3.8-flash';
@@ -224,11 +389,11 @@ Your role is to learn from the user's income records, defined deductions, quarte
 Keep all statements and sentences simple, clear, and brief within a professional financial context.
 
 Current User Ledger Summary:
-${JSON.stringify(financialContext, null, 2)}
+${JSON.stringify(safeContext, null, 2)}
 `;
 
-    const formattedHistory = Array.isArray(messages)
-      ? messages
+    const formattedHistory = Array.isArray(safeMessages)
+      ? safeMessages
           .slice(0, -1)
           .filter((m: any) => m && typeof m.content === 'string' && m.content.trim())
           .map((m: any) => ({
@@ -238,8 +403,8 @@ ${JSON.stringify(financialContext, null, 2)}
       : [];
 
     const latestUserMessage =
-      Array.isArray(messages) && messages.length > 0
-        ? String(messages[messages.length - 1]?.content || '')
+      Array.isArray(safeMessages) && safeMessages.length > 0
+        ? String(safeMessages[safeMessages.length - 1]?.content || '')
         : 'Analyze my deductions across the board and suggest what I should select and record.';
 
     const chat = ai.chats.create({
@@ -333,11 +498,10 @@ ${JSON.stringify(financialContext, null, 2)}
       modelUsed: selectedModel,
     });
   } catch (error: any) {
-    console.error('Gemini Chat Deductions Error:', error);
+    logSanitizedError('api/ai/chat-deductions', error);
     res.status(500).json({
       success: false,
       error:
-        error.message ||
         'Unable to reach the Gemini service right now. Local learned suggestions remain available.',
     });
   }
@@ -350,6 +514,8 @@ app.post('/api/ai/app-assistant', async (req: Request, res: Response) => {
   try {
     const ai = getAiClient();
     const { messages = [], modelTier = 'general', assistantContext = {} } = req.body;
+    const safeMessages = redactPiiDeep(messages);
+    const safeAssistantContext = redactPiiDeep(assistantContext);
 
     const selectedModel =
       modelTier === 'fast' ? 'gemini-4-hydrogen' : 'gemini-4-neon';
@@ -367,11 +533,11 @@ Rules:
 7. Valid targetTab values for "navigate": "dashboard", "income_log", "flexible_expenses", "accounts", "budgets", "analytics", "settings".
 
 Live Database, Query Matches, and Occurrence Snapshot:
-${JSON.stringify(assistantContext, null, 2)}
+${JSON.stringify(safeAssistantContext, null, 2)}
 `;
 
-    const formattedHistory = Array.isArray(messages)
-      ? messages
+    const formattedHistory = Array.isArray(safeMessages)
+      ? safeMessages
           .slice(0, -1)
           .filter((m: any) => m && typeof m.content === 'string' && m.content.trim())
           .map((m: any) => ({
@@ -381,8 +547,8 @@ ${JSON.stringify(assistantContext, null, 2)}
       : [];
 
     const latestUserMessage =
-      Array.isArray(messages) && messages.length > 0
-        ? String(messages[messages.length - 1]?.content || '')
+      Array.isArray(safeMessages) && safeMessages.length > 0
+        ? String(safeMessages[safeMessages.length - 1]?.content || '')
         : 'Give me a concise brief of my ledger, budgets, and recent occurrences.';
 
     const chat = ai.chats.create({
@@ -496,11 +662,10 @@ ${JSON.stringify(assistantContext, null, 2)}
       modelUsed: selectedModel,
     });
   } catch (error: any) {
-    console.error('App Assistant Error:', error);
+    logSanitizedError('api/ai/app-assistant', error);
     res.status(500).json({
       success: false,
       error:
-        error.message ||
         'Live AI service is unavailable. Local database intelligence remains active.',
     });
   }
@@ -513,6 +678,8 @@ app.post('/api/ai/advisor', async (req: Request, res: Response) => {
   try {
     const ai = getAiClient();
     const { financialState, userQuery, driveFolderContext, attachedDocuments } = req.body;
+    const safeFinancialState = redactPiiDeep(financialState);
+    const safeUserQuery = redactPiiText(String(userQuery || ''));
 
     const systemInstruction = `
 You are a senior financial advisor and strategic capital allocation specialist reviewing a financial ledger.
@@ -545,12 +712,12 @@ STRICT RULE: DO NOT USE ANY EMOJIS, ICONS, OR INFORMAL PUNCTUATION. Use clean, p
 Analyze the following financial state and strategic documents to answer the inquiry:
 
 User Financial Snapshot:
-${JSON.stringify(financialState, null, 2)}
-${textDocsBlock}
+${JSON.stringify(safeFinancialState, null, 2)}
+${redactPiiText(textDocsBlock)}
 
 ${pdfDocs.length > 0 ? `Note: ${pdfDocs.length} attached PDF document(s) [${pdfDocs.map((p: any) => p.title).join(', ')}] are provided directly to this request.\n` : ''}
 User Inquiry / Focus Area:
-${userQuery || 'Provide an executive financial health analysis, deduction efficiency check, and account balance review.'}
+${safeUserQuery || 'Provide an executive financial health analysis, deduction efficiency check, and account balance review.'}
 `;
 
     const contents: any[] = [{ text: textPrompt }];
@@ -580,10 +747,10 @@ ${userQuery || 'Provide an executive financial health analysis, deduction effici
       modelUsed: 'gemini-3.8-flash',
     });
   } catch (error: any) {
-    console.error('Gemini Advisor Error:', error);
+    logSanitizedError('api/ai/advisor', error);
     res.status(500).json({
       success: false,
-      error: error.message || 'Failed to generate intelligent financial analysis.',
+      error: 'Failed to generate intelligent financial analysis.',
     });
   }
 });
@@ -600,9 +767,11 @@ app.post('/api/ai/parse-income', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Text input is required.' });
     }
 
+    const safeTextInput = redactPiiText(textInput);
+
     const prompt = `
 Extract income entry parameters from the following natural language sentence:
-Sentence: "${textInput}"
+Sentence: "${safeTextInput}"
 Default currency: ${defaultCurrency || 'GHS'}
 Current year: ${new Date().getFullYear()}
 
@@ -628,10 +797,10 @@ Return STRICTLY a JSON object with this exact shape:
     const parsedJson = JSON.parse(response.text?.trim() || '{}');
     res.json({ success: true, data: parsedJson });
   } catch (error: any) {
-    console.error('Gemini Parser Error:', error);
+    logSanitizedError('api/ai/parse-income', error);
     res.status(500).json({
       success: false,
-      error: error.message || 'Failed to parse natural language income receipt.',
+      error: 'Failed to parse natural language income receipt.',
     });
   }
 });
@@ -4350,12 +4519,25 @@ interface CloudUserSessionSnapshot {
 
 const authenticatedCloudSnapshots = new Map<string, CloudUserSessionSnapshot>();
 
-app.get('/api/session/cloud-snapshot/:uid', (req: Request, res: Response) => {
+app.get('/api/session/cloud-snapshot/:uid', async (req: Request, res: Response) => {
   const uid = String(req.params.uid || '').trim();
   if (!uid || uid === 'default_user' || uid === 'guest_user') {
     return res.status(400).json({
       success: false,
       error: 'Valid authenticated UID required.',
+    });
+  }
+  const verified = await verifyFirebaseIdToken(req.headers.authorization);
+  if (!verified) {
+    return res.status(401).json({
+      success: false,
+      error: 'Authentication required.',
+    });
+  }
+  if (verified.uid !== uid) {
+    return res.status(403).json({
+      success: false,
+      error: 'Forbidden.',
     });
   }
   const existing = authenticatedCloudSnapshots.get(uid);
@@ -4366,12 +4548,25 @@ app.get('/api/session/cloud-snapshot/:uid', (req: Request, res: Response) => {
   });
 });
 
-app.post('/api/session/cloud-snapshot/:uid', (req: Request, res: Response) => {
+app.post('/api/session/cloud-snapshot/:uid', async (req: Request, res: Response) => {
   const uid = String(req.params.uid || '').trim();
   if (!uid || uid === 'default_user' || uid === 'guest_user') {
     return res.status(400).json({
       success: false,
       error: 'Valid authenticated UID required.',
+    });
+  }
+  const verified = await verifyFirebaseIdToken(req.headers.authorization);
+  if (!verified) {
+    return res.status(401).json({
+      success: false,
+      error: 'Authentication required.',
+    });
+  }
+  if (verified.uid !== uid) {
+    return res.status(403).json({
+      success: false,
+      error: 'Forbidden.',
     });
   }
   const body = req.body || {};
