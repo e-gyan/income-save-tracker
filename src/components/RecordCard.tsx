@@ -30,6 +30,10 @@ import {
   formatDateDDMMYYYY,
   formatDateTimeDDMMYYYY,
 } from '../lib/dateFilters.ts';
+import {
+  CategoryIcon,
+  resolveIconKeyForRecord,
+} from '../lib/categoryIcons.ts';
 
 export type RecordCardType = 'income' | 'expense' | 'transfer';
 
@@ -39,6 +43,8 @@ export interface RecordCardProps {
   topLeftSubcategory?: string;
   /** Subcategory color hex used for the indicator dot/accent */
   subcategoryColor?: string;
+  /** Optional explicit Lucide icon key override */
+  iconKey?: string;
   /** Bottom-Left: Account name (beneath Subcategory) */
   accountName?: string;
   bottomLeftAccount?: string;
@@ -67,6 +73,7 @@ export const RecordCard: React.FC<RecordCardProps> = React.memo(({
   subcategory,
   topLeftSubcategory,
   subcategoryColor,
+  iconKey,
   accountName,
   bottomLeftAccount,
   amountText,
@@ -88,6 +95,11 @@ export const RecordCard: React.FC<RecordCardProps> = React.memo(({
       : recordType === 'transfer'
       ? '#2563eb'
       : '#e11d48');
+  const resolvedIconKey = resolveIconKeyForRecord(
+    effectiveSubcategory,
+    recordType,
+    iconKey
+  );
 
   const amountColorClass =
     recordType === 'income'
@@ -109,13 +121,19 @@ export const RecordCard: React.FC<RecordCardProps> = React.memo(({
       }}
       className={`group rounded-xl border border-slate-200/90 bg-white px-4 py-3 hover:border-slate-300 hover:shadow-xs transition-all cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-slate-900/15 ${className}`}
     >
-      {/* Top Row: Top-Left = Subcategory (with color dot), Top-Right = Colored Amount */}
+      {/* Top Row: Top-Left = Subcategory (with color-blended icon), Top-Right = Colored Amount */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <span
-            className="h-2.5 w-2.5 rounded-full shrink-0"
-            style={{ backgroundColor: resolvedDotColor }}
-          />
+            className="flex h-6 w-6 items-center justify-center rounded-lg border shrink-0"
+            style={{
+              backgroundColor: `${resolvedDotColor}18`,
+              borderColor: `${resolvedDotColor}38`,
+              color: resolvedDotColor,
+            }}
+          >
+            <CategoryIcon iconKey={resolvedIconKey} className="h-3.5 w-3.5" />
+          </span>
           <span className="font-display text-sm font-bold text-slate-900 truncate">
             {effectiveSubcategory}
           </span>
@@ -130,7 +148,7 @@ export const RecordCard: React.FC<RecordCardProps> = React.memo(({
 
       {/* Bottom Row: Bottom-Left = Account, Bottom-Right = Date (dd/mm/yyyy only) */}
       <div className="mt-1 flex items-center justify-between gap-3 text-xs">
-        <span className="font-medium text-slate-500 truncate pl-4">
+        <span className="font-medium text-slate-500 truncate pl-8">
           {effectiveAccountName}
         </span>
 

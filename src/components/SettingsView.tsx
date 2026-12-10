@@ -44,6 +44,7 @@ import {
   resolveCategoryIconKey,
   suggestIconKeyForLabel,
 } from '../lib/categoryIcons.ts';
+import { IconPickerModal } from './IconPickerModal.tsx';
 import {
   BiometricSupportInfo,
   BiometricDeviceState,
@@ -242,9 +243,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   );
   const [newIncomeSourceIcon, setNewIncomeSourceIcon] = useState<string>('');
   const [newIncomeOriginIcon, setNewIncomeOriginIcon] = useState<string>('');
-  const [activeTagIconPicker, setActiveTagIconPicker] = useState<{
-    kind: 'income_source' | 'income_origin';
-    label: string;
+  const [iconPickerModal, setIconPickerModal] = useState<{
+    title: string;
+    subtitle: string;
+    selectedIconKey: string;
+    accentColor: string;
+    onSelect: (iconKey: string) => void;
   } | null>(null);
   const [accountTypes, setAccountTypes] = useState<string[]>(
     settings.accountTypes || []
@@ -2733,46 +2737,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 })}
                               </div>
 
-                              {/* Icon Selector for Subcategory */}
-                              <div className="space-y-1.5 border-t border-slate-100 pt-2">
-                                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                                  Icon
-                                </div>
-                                <div className="flex flex-wrap items-center gap-1">
-                                  {CATEGORY_ICON_OPTIONS.map((iconOpt) => {
-                                    const currentIcon = resolveCategoryIconKey(
-                                      activeSubColorPicker.subName,
-                                      cat.subcategoryIcons,
-                                      'expense_subcategory'
-                                    );
-                                    const isIconSelected = currentIcon === iconOpt.key;
-                                    return (
-                                      <button
-                                        key={iconOpt.key}
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateSubcategoryIcon(
-                                            cat.id,
-                                            activeSubColorPicker.subName,
-                                            iconOpt.key
-                                          )
-                                        }
-                                        title={iconOpt.label}
-                                        className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[10px] font-medium transition-colors ${
-                                          isIconSelected
-                                            ? 'border-slate-900 bg-slate-900 text-white'
-                                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                                        }`}
-                                      >
-                                        <CategoryIcon
-                                          iconKey={iconOpt.key}
-                                          className="h-3 w-3 shrink-0"
-                                        />
-                                        <span className="hidden sm:inline">{iconOpt.label}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
+                              {/* Categorized Pop-Up Icon Picker Trigger for Subcategory */}
+                              <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                                <span className="text-[11px] font-medium text-slate-600">
+                                  Subcategory Icon
+                                </span>
+                                {(() => {
+                                  const subHex = resolveIntuitiveSubcategoryColor(
+                                    activeSubColorPicker.subName,
+                                    cat.name,
+                                    { expenseCategoryPreferences: expensePrefs },
+                                    expenses
+                                  );
+                                  const currentIcon = resolveCategoryIconKey(
+                                    activeSubColorPicker.subName,
+                                    cat.subcategoryIcons,
+                                    'expense_subcategory'
+                                  );
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setIconPickerModal({
+                                          title: `Icon for "${activeSubColorPicker.subName}"`,
+                                          subtitle: cat.name,
+                                          selectedIconKey: currentIcon,
+                                          accentColor: subHex,
+                                          onSelect: (iconKey) => {
+                                            void handleUpdateSubcategoryIcon(
+                                              cat.id,
+                                              activeSubColorPicker.subName,
+                                              iconKey
+                                            );
+                                          },
+                                        })
+                                      }
+                                      style={{
+                                        backgroundColor: `${subHex}14`,
+                                        borderColor: `${subHex}45`,
+                                        color: subHex,
+                                      }}
+                                      className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold hover:opacity-90"
+                                    >
+                                      <CategoryIcon
+                                        iconKey={currentIcon}
+                                        className="h-3.5 w-3.5"
+                                      />
+                                      <span>Choose Icon</span>
+                                    </button>
+                                  );
+                                })()}
                               </div>
 
                               {/* Inline Move Subcategory to Another Category */}
@@ -2861,26 +2875,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const curIdx = CATEGORY_ICON_OPTIONS.findIndex(
-                                      (o) => o.key === previewIcon
-                                    );
-                                    const nextOpt =
-                                      CATEGORY_ICON_OPTIONS[
-                                        (curIdx + 1) % CATEGORY_ICON_OPTIONS.length
-                                      ];
-                                    setNewSubcategoryIconMap((prev) => ({
-                                      ...prev,
-                                      [cat.id]: nextOpt.key,
-                                    }));
+                                  onClick={() =>
+                                    setIconPickerModal({
+                                      title: `Icon for "${draftSub || 'New Subcategory'}"`,
+                                      subtitle: cat.name,
+                                      selectedIconKey: previewIcon,
+                                      accentColor: previewColor,
+                                      onSelect: (iconKey) =>
+                                        setNewSubcategoryIconMap((prev) => ({
+                                          ...prev,
+                                          [cat.id]: iconKey,
+                                        })),
+                                    })
+                                  }
+                                  title="Proposed subcategory icon (tap to choose)"
+                                  style={{
+                                    backgroundColor: `${previewColor}14`,
+                                    borderColor: `${previewColor}40`,
+                                    color: previewColor,
                                   }}
-                                  title="Proposed subcategory icon (tap to cycle)"
-                                  className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-slate-200 bg-white shrink-0 hover:bg-slate-50"
+                                  className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg border shrink-0 hover:opacity-90"
                                 >
                                   <CategoryIcon
                                     iconKey={previewIcon}
                                     className="h-3.5 w-3.5"
-                                    style={{ color: previewColor }}
                                   />
                                 </button>
                               </>
@@ -3056,18 +3074,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   return (
                     <button
                       type="button"
-                      onClick={() => {
-                        const curIdx = CATEGORY_ICON_OPTIONS.findIndex(
-                          (o) => o.key === previewSrcIcon
-                        );
-                        const nextOpt =
-                          CATEGORY_ICON_OPTIONS[
-                            (curIdx + 1) % CATEGORY_ICON_OPTIONS.length
-                          ];
-                        setNewIncomeSourceIcon(nextOpt.key);
+                      onClick={() =>
+                        setIconPickerModal({
+                          title: `Icon for "${newIncomeSourceInput.trim() || 'New Income Source'}"`,
+                          subtitle: 'Income Sources',
+                          selectedIconKey: previewSrcIcon,
+                          accentColor: activeColorConfig.primary,
+                          onSelect: (iconKey) => setNewIncomeSourceIcon(iconKey),
+                        })
+                      }
+                      title="Proposed income source icon (tap to choose)"
+                      style={{
+                        backgroundColor: `${activeColorConfig.primary}14`,
+                        borderColor: `${activeColorConfig.primary}40`,
+                        color: activeColorConfig.primary,
                       }}
-                      title="Proposed income source icon (tap to cycle)"
-                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shrink-0 hover:bg-slate-50"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border shrink-0 hover:opacity-90"
                     >
                       <CategoryIcon iconKey={previewSrcIcon} className="h-3.5 w-3.5" />
                     </button>
@@ -3251,9 +3273,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     incomeSourceIcons,
                     'income_source'
                   );
-                  const isPickingSrcIcon =
-                    activeTagIconPicker?.kind === 'income_source' &&
-                    activeTagIconPicker?.label === src;
 
                   return (
                     <span
@@ -3263,14 +3282,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          setActiveTagIconPicker(
-                            isPickingSrcIcon
-                              ? null
-                              : { kind: 'income_source', label: src }
-                          )
+                          setIconPickerModal({
+                            title: `Icon for "${src}"`,
+                            subtitle: 'Income Source',
+                            selectedIconKey: srcIconKey,
+                            accentColor: activeColorConfig.primary,
+                            onSelect: (iconKey) => {
+                              const nextIcons = {
+                                ...incomeSourceIcons,
+                                [src]: iconKey,
+                              };
+                              setIncomeSourceIcons(nextIcons);
+                              void persistUpdates({ incomeSourceIcons: nextIcons });
+                            },
+                          })
                         }
                         title="Change icon"
-                        className="text-slate-600 hover:text-slate-900 shrink-0"
+                        style={{ color: activeColorConfig.primary }}
+                        className="hover:opacity-80 shrink-0"
                       >
                         <CategoryIcon iconKey={srcIconKey} className="h-3 w-3" />
                       </button>
@@ -3297,52 +3326,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   );
                 })}
               </div>
-              {activeTagIconPicker?.kind === 'income_source' && (
-                <div className="rounded-lg border border-slate-200 bg-white p-2 space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
-                    <span>Icon for "{activeTagIconPicker.label}"</span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTagIconPicker(null)}
-                      className="text-slate-400 hover:text-slate-700"
-                    >
-                      Close
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {CATEGORY_ICON_OPTIONS.map((opt) => {
-                      const current = resolveCategoryIconKey(
-                        activeTagIconPicker.label,
-                        incomeSourceIcons,
-                        'income_source'
-                      );
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          title={opt.label}
-                          onClick={async () => {
-                            const nextIcons = {
-                              ...incomeSourceIcons,
-                              [activeTagIconPicker.label]: opt.key,
-                            };
-                            setIncomeSourceIcons(nextIcons);
-                            setActiveTagIconPicker(null);
-                            await persistUpdates({ incomeSourceIcons: nextIcons });
-                          }}
-                          className={`flex h-6 w-6 items-center justify-center rounded border ${
-                            current === opt.key
-                              ? 'border-slate-900 bg-slate-900 text-white'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <CategoryIcon iconKey={opt.key} className="h-3 w-3" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Sources (Origins) */}
@@ -3358,18 +3341,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   return (
                     <button
                       type="button"
-                      onClick={() => {
-                        const curIdx = CATEGORY_ICON_OPTIONS.findIndex(
-                          (o) => o.key === previewOrigIcon
-                        );
-                        const nextOpt =
-                          CATEGORY_ICON_OPTIONS[
-                            (curIdx + 1) % CATEGORY_ICON_OPTIONS.length
-                          ];
-                        setNewIncomeOriginIcon(nextOpt.key);
+                      onClick={() =>
+                        setIconPickerModal({
+                          title: `Icon for "${newIncomeOriginInput.trim() || 'New Source / Origin'}"`,
+                          subtitle: 'Sources / Origins',
+                          selectedIconKey: previewOrigIcon,
+                          accentColor: activeColorConfig.primary,
+                          onSelect: (iconKey) => setNewIncomeOriginIcon(iconKey),
+                        })
+                      }
+                      title="Proposed origin icon (tap to choose)"
+                      style={{
+                        backgroundColor: `${activeColorConfig.primary}14`,
+                        borderColor: `${activeColorConfig.primary}40`,
+                        color: activeColorConfig.primary,
                       }}
-                      title="Proposed origin icon (tap to cycle)"
-                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shrink-0 hover:bg-slate-50"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border shrink-0 hover:opacity-90"
                     >
                       <CategoryIcon iconKey={previewOrigIcon} className="h-3.5 w-3.5" />
                     </button>
@@ -3553,9 +3540,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     incomeOriginIcons,
                     'income_origin'
                   );
-                  const isPickingOrigIcon =
-                    activeTagIconPicker?.kind === 'income_origin' &&
-                    activeTagIconPicker?.label === orig;
 
                   return (
                     <span
@@ -3565,14 +3549,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          setActiveTagIconPicker(
-                            isPickingOrigIcon
-                              ? null
-                              : { kind: 'income_origin', label: orig }
-                          )
+                          setIconPickerModal({
+                            title: `Icon for "${orig}"`,
+                            subtitle: 'Source / Origin',
+                            selectedIconKey: origIconKey,
+                            accentColor: activeColorConfig.primary,
+                            onSelect: (iconKey) => {
+                              const nextIcons = {
+                                ...incomeOriginIcons,
+                                [orig]: iconKey,
+                              };
+                              setIncomeOriginIcons(nextIcons);
+                              void persistUpdates({ incomeOriginIcons: nextIcons });
+                            },
+                          })
                         }
                         title="Change icon"
-                        className="text-slate-600 hover:text-slate-900 shrink-0"
+                        style={{ color: activeColorConfig.primary }}
+                        className="hover:opacity-80 shrink-0"
                       >
                         <CategoryIcon iconKey={origIconKey} className="h-3 w-3" />
                       </button>
@@ -3599,52 +3593,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   );
                 })}
               </div>
-              {activeTagIconPicker?.kind === 'income_origin' && (
-                <div className="rounded-lg border border-slate-200 bg-white p-2 space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
-                    <span>Icon for "{activeTagIconPicker.label}"</span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTagIconPicker(null)}
-                      className="text-slate-400 hover:text-slate-700"
-                    >
-                      Close
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {CATEGORY_ICON_OPTIONS.map((opt) => {
-                      const current = resolveCategoryIconKey(
-                        activeTagIconPicker.label,
-                        incomeOriginIcons,
-                        'income_origin'
-                      );
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          title={opt.label}
-                          onClick={async () => {
-                            const nextIcons = {
-                              ...incomeOriginIcons,
-                              [activeTagIconPicker.label]: opt.key,
-                            };
-                            setIncomeOriginIcons(nextIcons);
-                            setActiveTagIconPicker(null);
-                            await persistUpdates({ incomeOriginIcons: nextIcons });
-                          }}
-                          className={`flex h-6 w-6 items-center justify-center rounded border ${
-                            current === opt.key
-                              ? 'border-slate-900 bg-slate-900 text-white'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <CategoryIcon iconKey={opt.key} className="h-3 w-3" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Account Types */}
@@ -5881,6 +5829,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Categorized Mobile-Friendly Icon Picker Pop-Up */}
+      {iconPickerModal && (
+        <IconPickerModal
+          isOpen={Boolean(iconPickerModal)}
+          title={iconPickerModal.title}
+          subtitle={iconPickerModal.subtitle}
+          selectedIconKey={iconPickerModal.selectedIconKey}
+          accentColor={iconPickerModal.accentColor}
+          onSelect={iconPickerModal.onSelect}
+          onClose={() => setIconPickerModal(null)}
+        />
+      )}
     </div>
   );
 };

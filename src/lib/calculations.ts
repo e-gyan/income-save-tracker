@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.25.0';
+export const APP_VERSION = '4.26.0';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.26.0',
+    date: '2026-12-10',
+    summary:
+      'Added a mobile-friendly categorized IconPickerModal pop-up blended with subcategory and app colors for editing and proposing icons across Expense Subcategories, Income Sources, and Sources / Origins in Settings, persisted all icon edits immediately, and displayed color-blended icons across transaction RecordCards app-wide.',
+  },
   {
     version: '4.25.0',
     date: '2026-12-10',
@@ -1339,6 +1345,7 @@ export function getEffectiveExpenseCategoryPreferences(
     ...p,
     subcategories: [...(p.subcategories || [])],
     subcategoryColors: { ...(p.subcategoryColors || {}) },
+    subcategoryIcons: { ...(p.subcategoryIcons || {}) },
   }));
 
   // Index subcategories explicitly owned by user-defined categories in Settings

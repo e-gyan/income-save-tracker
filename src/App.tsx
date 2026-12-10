@@ -60,6 +60,7 @@ import {
   getPersistedPositiveFigureColor,
   getPersistedNegativeFigureColor,
 } from './lib/colorThemes.ts';
+import { syncGlobalIconPreferences } from './lib/categoryIcons.ts';
 import {
   fetchUserSettings,
   saveUserSettings,
@@ -299,6 +300,9 @@ export default function App() {
       ),
     };
   });
+
+  // Keep global icon preferences synchronized with active user settings so all RecordCards reflect icon edits live
+  syncGlobalIconPreferences(settings);
 
   const [accounts, setAccounts] = useState<FinancialAccount[]>(() => {
     const initialUid = getPersistedAuthUser()?.uid;

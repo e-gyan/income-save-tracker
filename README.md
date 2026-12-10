@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.25.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.26.0`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, expense budgeting and savings goal management, account-driven FX currency conversion, Google Drive spreadsheet alignment and side-by-side reconciliation, file import and ingestion, expense intelligence, biometric app security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -95,18 +95,17 @@
 
 ---
 
-## 3. GitHub File Change Summary (`v4.25.0`)
+## 3. GitHub File Change Summary (`v4.26.0`)
 
 Brief summary of changes per file for GitHub commit and release notes:
 
 | File Path | Summary of Changes for GitHub |
 | :--- | :--- |
-| `src/lib/categoryIcons.ts` | Added semantic Lucide icon catalog (`CATEGORY_ICON_OPTIONS`), automatic icon proposal engine (`suggestIconKeyForLabel`), explicit icon resolver (`resolveCategoryIconKey`), and reusable `CategoryIcon` component. |
-| `src/components/SettingsView.tsx` | Kept Expense Subcategory colors while adding matched icons, inline icon pickers, and live proposed icon controls when creating new Expense Subcategories, Income Sources, and Sources / Origins. |
-| `src/components/AccountsView.tsx` | Restricted Credit Vault Category and Subcategory dropdowns solely to user-specified Income Sources (defaulting to `Financial Earnings`) and Sources / Origins from Settings without injecting extra default lists when configured. |
-| `src/types/finance.ts` | Added `subcategoryIcons` on `ExpenseCategoryPreference` and `incomeSourceIcons` and `incomeOriginIcons` on `UserSettings`. |
-| `src/lib/firestoreService.ts` | Persisted and hydrated `incomeSourceIcons` and `incomeOriginIcons` on UserSettings documents in Cloud Firestore. |
-| `firestore.rules` | Updated `isValidUserSettings` allowlist to accept optional `incomeSourceIcons` and `incomeOriginIcons` string fields. |
-| `package.json` | Bumped package Semantic Version to `4.25.0` aligned with `APP_VERSION`. |
-| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.25.0` and prepended the `v4.25.0` release log entry. |
-| `README.md` | Updated version header and `v4.25.0` per-file GitHub commit change summary using `and` consistently. |
+| `src/components/IconPickerModal.tsx` | Created mobile-friendly bottom-sheet categorized icon picker pop-up with search, sticky top-right Close icon, and color blending matched to each subcategory or theme color. |
+| `src/lib/categoryIcons.ts` | Organized all icons into 7 semantic groups (`CATEGORY_ICON_GROUPS`) and added `syncGlobalIconPreferences` and `resolveIconKeyForRecord` so edited icons reflect live across all transaction cards. |
+| `src/components/SettingsView.tsx` | Wired `IconPickerModal` for editing existing and proposing new icons across Expense Subcategories, Income Sources, and Sources / Origins with immediate persistence. |
+| `src/components/RecordCard.tsx` | Upgraded transaction cards across Overview, Income, Expenses, Accounts, Budgets, and Analytics to render color-blended icons matching each expense subcategory, income source, or transfer. |
+| `src/App.tsx` | Synchronized `syncGlobalIconPreferences(settings)` so icon edits in Settings reflect immediately across all views. |
+| `src/lib/calculations.ts` | Preserved `subcategoryIcons` in `getEffectiveExpenseCategoryPreferences`, bumped `APP_VERSION` to `4.26.0`, and prepended the `v4.26.0` release log entry. |
+| `package.json` | Bumped package Semantic Version to `4.26.0` aligned with `APP_VERSION`. |
+| `README.md` | Updated version header and `v4.26.0` per-file GitHub commit change summary using `and` consistently. |
