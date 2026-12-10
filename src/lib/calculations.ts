@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.24.0';
+export const APP_VERSION = '4.25.0';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.25.0',
+    date: '2026-12-10',
+    summary:
+      'Added semantic icon matching, live icon proposals for newly created entries, and inline icon pickers for Expense Subcategories (alongside preserved colors), Income Sources, and Sources / Origins in Settings; restricted Credit Vault dropdowns solely to user-specified Settings Income Sources (with Financial Earnings default) and Sources / Origins.',
+  },
   {
     version: '4.24.0',
     date: '2026-12-10',

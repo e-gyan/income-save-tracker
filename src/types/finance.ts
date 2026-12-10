@@ -96,6 +96,7 @@ export interface ExpenseCategoryPreference {
   color?: string;
   subcategories: string[];
   subcategoryColors?: Record<string, string>; // Maps subcategory name -> hex color (#RRGGBB)
+  subcategoryIcons?: Record<string, string>; // Maps subcategory name -> Lucide icon key
 }
 
 export interface UserSettings {
@@ -116,6 +117,8 @@ export interface UserSettings {
   incomeCategories?: string[];
   incomeSources?: string[];
   incomeOrigins?: string[];
+  incomeSourceIcons?: Record<string, string>; // Maps income source name -> Lucide icon key
+  incomeOriginIcons?: Record<string, string>; // Maps income origin name -> Lucide icon key
   expenseCategories?: string[];
   expenseCategoryPreferences?: ExpenseCategoryPreference[];
   vaultCustodianAccounts?: Record<string, string>; // Maps vault accountId -> holding/custodian accountId

@@ -24,6 +24,8 @@ rules_version = '2';
 //   - incomeCategories: string (optional, JSON <= 20000 chars)
 //   - incomeSources: string (optional, JSON <= 20000 chars)
 //   - incomeOrigins: string (optional, JSON <= 20000 chars)
+//   - incomeSourceIcons: string (optional, JSON <= 5000 chars)
+//   - incomeOriginIcons: string (optional, JSON <= 5000 chars)
 //   - expenseCategories: string (optional, JSON <= 50000 chars)
 //   - expenseCategoryPreferences: string (optional, JSON <= 50000 chars)
 //   - vaultCustodianAccounts: string (optional, JSON <= 20000 chars)
@@ -133,6 +135,8 @@ service cloud.firestore {
                'incomeCategories',
                'incomeSources',
                'incomeOrigins',
+               'incomeSourceIcons',
+               'incomeOriginIcons',
                'expenseCategories',
                'expenseCategoryPreferences',
                'vaultCustodianAccounts',
@@ -162,6 +166,8 @@ service cloud.firestore {
              (!('incomeCategories' in data) || (data.incomeCategories is string && data.incomeCategories.size() <= 20000)) &&
              (!('incomeSources' in data) || (data.incomeSources is string && data.incomeSources.size() <= 20000)) &&
              (!('incomeOrigins' in data) || (data.incomeOrigins is string && data.incomeOrigins.size() <= 20000)) &&
+             (!('incomeSourceIcons' in data) || (data.incomeSourceIcons is string && data.incomeSourceIcons.size() <= 5000)) &&
+             (!('incomeOriginIcons' in data) || (data.incomeOriginIcons is string && data.incomeOriginIcons.size() <= 5000)) &&
              (!('expenseCategories' in data) || (data.expenseCategories is string && data.expenseCategories.size() <= 50000)) &&
              (!('expenseCategoryPreferences' in data) || (data.expenseCategoryPreferences is string && data.expenseCategoryPreferences.size() <= 50000)) &&
              (!('vaultCustodianAccounts' in data) || (data.vaultCustodianAccounts is string && data.vaultCustodianAccounts.size() <= 20000)) &&

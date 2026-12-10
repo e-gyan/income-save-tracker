@@ -39,6 +39,12 @@ import {
 import { User } from '../lib/firebase.ts';
 import { WrapSelect } from './WrapSelect.tsx';
 import {
+  CATEGORY_ICON_OPTIONS,
+  CategoryIcon,
+  resolveCategoryIconKey,
+  suggestIconKeyForLabel,
+} from '../lib/categoryIcons.ts';
+import {
   BiometricSupportInfo,
   BiometricDeviceState,
   checkBiometricSupport,
@@ -228,6 +234,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [incomeOrigins, setIncomeOrigins] = useState<string[]>(
     settings.incomeOrigins || []
   );
+  const [incomeSourceIcons, setIncomeSourceIcons] = useState<Record<string, string>>(
+    settings.incomeSourceIcons || {}
+  );
+  const [incomeOriginIcons, setIncomeOriginIcons] = useState<Record<string, string>>(
+    settings.incomeOriginIcons || {}
+  );
+  const [newIncomeSourceIcon, setNewIncomeSourceIcon] = useState<string>('');
+  const [newIncomeOriginIcon, setNewIncomeOriginIcon] = useState<string>('');
+  const [activeTagIconPicker, setActiveTagIconPicker] = useState<{
+    kind: 'income_source' | 'income_origin';
+    label: string;
+  } | null>(null);
   const [accountTypes, setAccountTypes] = useState<string[]>(
     settings.accountTypes || []
   );
@@ -317,6 +335,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newSubcategoryMap, setNewSubcategoryMap] = useState<Record<string, string>>({});
   const [newSubcategoryColorMap, setNewSubcategoryColorMap] = useState<Record<string, string>>({});
+  const [newSubcategoryIconMap, setNewSubcategoryIconMap] = useState<Record<string, string>>({});
   const [activeSubColorPicker, setActiveSubColorPicker] = useState<{
     catId: string;
     subName: string;
@@ -421,6 +440,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (!editingTagKey) {
       setIncomeSources(settings.incomeSources || []);
       setIncomeOrigins(settings.incomeOrigins || []);
+      setIncomeSourceIcons(settings.incomeSourceIcons || {});
+      setIncomeOriginIcons(settings.incomeOriginIcons || {});
       setAccountTypes(settings.accountTypes || []);
     }
     setVaultCustodians(settings.vaultCustodianAccounts || {});
@@ -517,6 +538,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       expenseCategoryPreferences: expensePrefs,
       incomeSources,
       incomeOrigins,
+      incomeSourceIcons,
+      incomeOriginIcons,
       accountTypes,
       vaultCustodianAccounts: vaultCustodians,
       askNetIncomeTransfer,
@@ -975,6 +998,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       const resolvedColor =
         newSubcategoryColorMap[catId] ||
         resolveIntuitiveSubcategoryColor(raw, c.name, settings, expenses);
+      const resolvedIcon =
+        newSubcategoryIconMap[catId] ||
+        suggestIconKeyForLabel(raw, 'expense_subcategory');
       return {
         ...c,
         subcategories: [...c.subcategories, raw],
@@ -982,11 +1008,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           ...(c.subcategoryColors || {}),
           [raw]: resolvedColor,
         },
+        subcategoryIcons: {
+          ...(c.subcategoryIcons || {}),
+          [raw]: resolvedIcon,
+        },
       };
     });
     setExpensePrefs(nextPrefs);
     setNewSubcategoryMap((prev) => ({ ...prev, [catId]: '' }));
     setNewSubcategoryColorMap((prev) => {
+      const next = { ...prev };
+      delete next[catId];
+      return next;
+    });
+    setNewSubcategoryIconMap((prev) => {
       const next = { ...prev };
       delete next[catId];
       return next;
@@ -1010,7 +1045,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       };
     });
     setExpensePrefs(nextPrefs);
-    setActiveSubColorPicker(null);
+    await persistUpdates({ expenseCategoryPreferences: nextPrefs });
+  };
+
+  const handleUpdateSubcategoryIcon = async (
+    catId: string,
+    subName: string,
+    iconKey: string
+  ) => {
+    const nextPrefs = expensePrefs.map((c) => {
+      if (c.id !== catId) return c;
+      return {
+        ...c,
+        subcategoryIcons: {
+          ...(c.subcategoryIcons || {}),
+          [subName]: iconKey,
+        },
+      };
+    });
+    setExpensePrefs(nextPrefs);
     await persistUpdates({ expenseCategoryPreferences: nextPrefs });
   };
 
@@ -1726,6 +1779,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       expenseCategoryPreferences: expensePrefs,
       incomeSources,
       incomeOrigins,
+      incomeSourceIcons,
+      incomeOriginIcons,
       accountTypes,
       vaultCustodianAccounts: vaultCustodians,
       askNetIncomeTransfer,
@@ -1871,6 +1926,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       expenseCategoryPreferences: expensePrefs,
       incomeSources,
       incomeOrigins,
+      incomeSourceIcons,
+      incomeOriginIcons,
       accountTypes,
       vaultCustodianAccounts: vaultCustodians,
       askNetIncomeTransfer,
@@ -2583,10 +2640,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                           : { catId: cat.id, subName: sub }
                                       )
                                     }
-                                    title="Customize subcategory color"
-                                    className="h-3 w-3 rounded-full shrink-0 ring-1 ring-black/15 hover:scale-110 transition-transform"
-                                    style={{ backgroundColor: resolvedHex }}
-                                  />
+                                    title="Customize subcategory color and icon"
+                                    className="inline-flex items-center gap-1 shrink-0 hover:scale-105 transition-transform"
+                                  >
+                                    <span
+                                      className="h-2.5 w-2.5 rounded-full shrink-0 ring-1 ring-black/15"
+                                      style={{ backgroundColor: resolvedHex }}
+                                    />
+                                    <CategoryIcon
+                                      iconKey={resolveCategoryIconKey(
+                                        sub,
+                                        cat.subcategoryIcons,
+                                        'expense_subcategory'
+                                      )}
+                                      className="h-3 w-3 shrink-0"
+                                      style={{ color: resolvedHex }}
+                                    />
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -2663,6 +2733,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 })}
                               </div>
 
+                              {/* Icon Selector for Subcategory */}
+                              <div className="space-y-1.5 border-t border-slate-100 pt-2">
+                                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                                  Icon
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {CATEGORY_ICON_OPTIONS.map((iconOpt) => {
+                                    const currentIcon = resolveCategoryIconKey(
+                                      activeSubColorPicker.subName,
+                                      cat.subcategoryIcons,
+                                      'expense_subcategory'
+                                    );
+                                    const isIconSelected = currentIcon === iconOpt.key;
+                                    return (
+                                      <button
+                                        key={iconOpt.key}
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateSubcategoryIcon(
+                                            cat.id,
+                                            activeSubColorPicker.subName,
+                                            iconOpt.key
+                                          )
+                                        }
+                                        title={iconOpt.label}
+                                        className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[10px] font-medium transition-colors ${
+                                          isIconSelected
+                                            ? 'border-slate-900 bg-slate-900 text-white'
+                                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                        }`}
+                                      >
+                                        <CategoryIcon
+                                          iconKey={iconOpt.key}
+                                          className="h-3 w-3 shrink-0"
+                                        />
+                                        <span className="hidden sm:inline">{iconOpt.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
                               {/* Inline Move Subcategory to Another Category */}
                               {expensePrefs.filter((c) => c.id !== cat.id).length > 0 && (
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-slate-100 pt-2">
@@ -2714,32 +2826,64 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 { expenseCategoryPreferences: expensePrefs },
                                 expenses
                               );
+                            const previewIcon =
+                              newSubcategoryIconMap[cat.id] ||
+                              suggestIconKeyForLabel(
+                                draftSub || cat.name,
+                                'expense_subcategory'
+                              );
                             return (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const curIdx = EXPENSE_SUBCATEGORY_COLOR_PALETTE.findIndex(
-                                    (p) =>
-                                      p.hex.toLowerCase() === previewColor.toLowerCase()
-                                  );
-                                  const nextSwatch =
-                                    EXPENSE_SUBCATEGORY_COLOR_PALETTE[
-                                      (curIdx + 1) %
-                                        EXPENSE_SUBCATEGORY_COLOR_PALETTE.length
-                                    ];
-                                  setNewSubcategoryColorMap((prev) => ({
-                                    ...prev,
-                                    [cat.id]: nextSwatch.hex,
-                                  }));
-                                }}
-                                title="Intuitive subcategory color (tap to cycle)"
-                                className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-slate-200 bg-white shrink-0 hover:bg-slate-50"
-                              >
-                                <span
-                                  className="h-3.5 w-3.5 rounded-full"
-                                  style={{ backgroundColor: previewColor }}
-                                />
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const curIdx = EXPENSE_SUBCATEGORY_COLOR_PALETTE.findIndex(
+                                      (p) =>
+                                        p.hex.toLowerCase() === previewColor.toLowerCase()
+                                    );
+                                    const nextSwatch =
+                                      EXPENSE_SUBCATEGORY_COLOR_PALETTE[
+                                        (curIdx + 1) %
+                                          EXPENSE_SUBCATEGORY_COLOR_PALETTE.length
+                                      ];
+                                    setNewSubcategoryColorMap((prev) => ({
+                                      ...prev,
+                                      [cat.id]: nextSwatch.hex,
+                                    }));
+                                  }}
+                                  title="Proposed subcategory color (tap to cycle)"
+                                  className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-slate-200 bg-white shrink-0 hover:bg-slate-50"
+                                >
+                                  <span
+                                    className="h-3.5 w-3.5 rounded-full"
+                                    style={{ backgroundColor: previewColor }}
+                                  />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const curIdx = CATEGORY_ICON_OPTIONS.findIndex(
+                                      (o) => o.key === previewIcon
+                                    );
+                                    const nextOpt =
+                                      CATEGORY_ICON_OPTIONS[
+                                        (curIdx + 1) % CATEGORY_ICON_OPTIONS.length
+                                      ];
+                                    setNewSubcategoryIconMap((prev) => ({
+                                      ...prev,
+                                      [cat.id]: nextOpt.key,
+                                    }));
+                                  }}
+                                  title="Proposed subcategory icon (tap to cycle)"
+                                  className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-slate-200 bg-white shrink-0 hover:bg-slate-50"
+                                >
+                                  <CategoryIcon
+                                    iconKey={previewIcon}
+                                    className="h-3.5 w-3.5"
+                                    style={{ color: previewColor }}
+                                  />
+                                </button>
+                              </>
                             );
                           })()}
                           <input
@@ -2905,6 +3049,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Income Sources ({incomeSources.length})
               </div>
               <div className="flex items-center gap-1.5">
+                {(() => {
+                  const previewSrcIcon =
+                    newIncomeSourceIcon ||
+                    suggestIconKeyForLabel(newIncomeSourceInput, 'income_source');
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const curIdx = CATEGORY_ICON_OPTIONS.findIndex(
+                          (o) => o.key === previewSrcIcon
+                        );
+                        const nextOpt =
+                          CATEGORY_ICON_OPTIONS[
+                            (curIdx + 1) % CATEGORY_ICON_OPTIONS.length
+                          ];
+                        setNewIncomeSourceIcon(nextOpt.key);
+                      }}
+                      title="Proposed income source icon (tap to cycle)"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shrink-0 hover:bg-slate-50"
+                    >
+                      <CategoryIcon iconKey={previewSrcIcon} className="h-3.5 w-3.5" />
+                    </button>
+                  );
+                })()}
                 <input
                   type="text"
                   value={newIncomeSourceInput}
@@ -2920,12 +3088,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         )
                       ) {
                         setNewIncomeSourceInput('');
+                        setNewIncomeSourceIcon('');
                         return;
                       }
                       const next = [...incomeSources, trimmed];
+                      const chosenIcon =
+                        newIncomeSourceIcon ||
+                        suggestIconKeyForLabel(trimmed, 'income_source');
+                      const nextIcons = {
+                        ...incomeSourceIcons,
+                        [trimmed]: chosenIcon,
+                      };
                       setIncomeSources(next);
+                      setIncomeSourceIcons(nextIcons);
                       setNewIncomeSourceInput('');
-                      await persistUpdates({ incomeSources: next });
+                      setNewIncomeSourceIcon('');
+                      await persistUpdates({
+                        incomeSources: next,
+                        incomeSourceIcons: nextIcons,
+                      });
                     }
                   }}
                   placeholder="Add income source..."
@@ -2942,12 +3123,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       )
                     ) {
                       setNewIncomeSourceInput('');
+                      setNewIncomeSourceIcon('');
                       return;
                     }
                     const next = [...incomeSources, trimmed];
+                    const chosenIcon =
+                      newIncomeSourceIcon ||
+                      suggestIconKeyForLabel(trimmed, 'income_source');
+                    const nextIcons = {
+                      ...incomeSourceIcons,
+                      [trimmed]: chosenIcon,
+                    };
                     setIncomeSources(next);
+                    setIncomeSourceIcons(nextIcons);
                     setNewIncomeSourceInput('');
-                    await persistUpdates({ incomeSources: next });
+                    setNewIncomeSourceIcon('');
+                    await persistUpdates({
+                      incomeSources: next,
+                      incomeSourceIcons: nextIcons,
+                    });
                   }}
                   className="rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white shrink-0"
                 >
@@ -3052,11 +3246,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     );
                   }
 
+                  const srcIconKey = resolveCategoryIconKey(
+                    src,
+                    incomeSourceIcons,
+                    'income_source'
+                  );
+                  const isPickingSrcIcon =
+                    activeTagIconPicker?.kind === 'income_source' &&
+                    activeTagIconPicker?.label === src;
+
                   return (
                     <span
                       key={src}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
                     >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveTagIconPicker(
+                            isPickingSrcIcon
+                              ? null
+                              : { kind: 'income_source', label: src }
+                          )
+                        }
+                        title="Change icon"
+                        className="text-slate-600 hover:text-slate-900 shrink-0"
+                      >
+                        <CategoryIcon iconKey={srcIconKey} className="h-3 w-3" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -3080,6 +3297,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   );
                 })}
               </div>
+              {activeTagIconPicker?.kind === 'income_source' && (
+                <div className="rounded-lg border border-slate-200 bg-white p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+                    <span>Icon for "{activeTagIconPicker.label}"</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTagIconPicker(null)}
+                      className="text-slate-400 hover:text-slate-700"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {CATEGORY_ICON_OPTIONS.map((opt) => {
+                      const current = resolveCategoryIconKey(
+                        activeTagIconPicker.label,
+                        incomeSourceIcons,
+                        'income_source'
+                      );
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          title={opt.label}
+                          onClick={async () => {
+                            const nextIcons = {
+                              ...incomeSourceIcons,
+                              [activeTagIconPicker.label]: opt.key,
+                            };
+                            setIncomeSourceIcons(nextIcons);
+                            setActiveTagIconPicker(null);
+                            await persistUpdates({ incomeSourceIcons: nextIcons });
+                          }}
+                          className={`flex h-6 w-6 items-center justify-center rounded border ${
+                            current === opt.key
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <CategoryIcon iconKey={opt.key} className="h-3 w-3" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Sources (Origins) */}
@@ -3088,6 +3351,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Sources / Origins ({incomeOrigins.length})
               </div>
               <div className="flex items-center gap-1.5">
+                {(() => {
+                  const previewOrigIcon =
+                    newIncomeOriginIcon ||
+                    suggestIconKeyForLabel(newIncomeOriginInput, 'income_origin');
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const curIdx = CATEGORY_ICON_OPTIONS.findIndex(
+                          (o) => o.key === previewOrigIcon
+                        );
+                        const nextOpt =
+                          CATEGORY_ICON_OPTIONS[
+                            (curIdx + 1) % CATEGORY_ICON_OPTIONS.length
+                          ];
+                        setNewIncomeOriginIcon(nextOpt.key);
+                      }}
+                      title="Proposed origin icon (tap to cycle)"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shrink-0 hover:bg-slate-50"
+                    >
+                      <CategoryIcon iconKey={previewOrigIcon} className="h-3.5 w-3.5" />
+                    </button>
+                  );
+                })()}
                 <input
                   type="text"
                   value={newIncomeOriginInput}
@@ -3103,12 +3390,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         )
                       ) {
                         setNewIncomeOriginInput('');
+                        setNewIncomeOriginIcon('');
                         return;
                       }
                       const next = [...incomeOrigins, trimmed];
+                      const chosenIcon =
+                        newIncomeOriginIcon ||
+                        suggestIconKeyForLabel(trimmed, 'income_origin');
+                      const nextIcons = {
+                        ...incomeOriginIcons,
+                        [trimmed]: chosenIcon,
+                      };
                       setIncomeOrigins(next);
+                      setIncomeOriginIcons(nextIcons);
                       setNewIncomeOriginInput('');
-                      await persistUpdates({ incomeOrigins: next });
+                      setNewIncomeOriginIcon('');
+                      await persistUpdates({
+                        incomeOrigins: next,
+                        incomeOriginIcons: nextIcons,
+                      });
                     }
                   }}
                   placeholder="Add source..."
@@ -3125,12 +3425,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       )
                     ) {
                       setNewIncomeOriginInput('');
+                      setNewIncomeOriginIcon('');
                       return;
                     }
                     const next = [...incomeOrigins, trimmed];
+                    const chosenIcon =
+                      newIncomeOriginIcon ||
+                      suggestIconKeyForLabel(trimmed, 'income_origin');
+                    const nextIcons = {
+                      ...incomeOriginIcons,
+                      [trimmed]: chosenIcon,
+                    };
                     setIncomeOrigins(next);
+                    setIncomeOriginIcons(nextIcons);
                     setNewIncomeOriginInput('');
-                    await persistUpdates({ incomeOrigins: next });
+                    setNewIncomeOriginIcon('');
+                    await persistUpdates({
+                      incomeOrigins: next,
+                      incomeOriginIcons: nextIcons,
+                    });
                   }}
                   className="rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white shrink-0"
                 >
@@ -3235,11 +3548,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     );
                   }
 
+                  const origIconKey = resolveCategoryIconKey(
+                    orig,
+                    incomeOriginIcons,
+                    'income_origin'
+                  );
+                  const isPickingOrigIcon =
+                    activeTagIconPicker?.kind === 'income_origin' &&
+                    activeTagIconPicker?.label === orig;
+
                   return (
                     <span
                       key={orig}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
                     >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveTagIconPicker(
+                            isPickingOrigIcon
+                              ? null
+                              : { kind: 'income_origin', label: orig }
+                          )
+                        }
+                        title="Change icon"
+                        className="text-slate-600 hover:text-slate-900 shrink-0"
+                      >
+                        <CategoryIcon iconKey={origIconKey} className="h-3 w-3" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -3263,6 +3599,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   );
                 })}
               </div>
+              {activeTagIconPicker?.kind === 'income_origin' && (
+                <div className="rounded-lg border border-slate-200 bg-white p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+                    <span>Icon for "{activeTagIconPicker.label}"</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTagIconPicker(null)}
+                      className="text-slate-400 hover:text-slate-700"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {CATEGORY_ICON_OPTIONS.map((opt) => {
+                      const current = resolveCategoryIconKey(
+                        activeTagIconPicker.label,
+                        incomeOriginIcons,
+                        'income_origin'
+                      );
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          title={opt.label}
+                          onClick={async () => {
+                            const nextIcons = {
+                              ...incomeOriginIcons,
+                              [activeTagIconPicker.label]: opt.key,
+                            };
+                            setIncomeOriginIcons(nextIcons);
+                            setActiveTagIconPicker(null);
+                            await persistUpdates({ incomeOriginIcons: nextIcons });
+                          }}
+                          className={`flex h-6 w-6 items-center justify-center rounded border ${
+                            current === opt.key
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <CategoryIcon iconKey={opt.key} className="h-3 w-3" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Account Types */}

@@ -387,13 +387,15 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     return matched?.subcategories?.[0] || '';
   }, [categoryPreferences, defaultDebitCategoryName]);
 
-  // Credit Vault Category uses Income Sources from Settings with "Financial Earnings" as default
+  // Credit Vault Category uses solely Income Sources specified in Settings (with "Financial Earnings" as default)
   const incomeCategoryOptions: string[] = useMemo(() => {
-    const base = [
-      'Financial Earnings',
-      ...(settings.incomeSources || []),
-      ...DEFAULT_INCOME_SOURCES,
-    ];
+    const userSources = (settings.incomeSources || [])
+      .map((s) => String(s || '').trim())
+      .filter(Boolean);
+    const base =
+      userSources.length > 0
+        ? ['Financial Earnings', ...userSources]
+        : ['Financial Earnings', ...DEFAULT_INCOME_SOURCES];
     const seen = new Set<string>();
     const out: string[] = [];
     for (const item of base) {
@@ -408,14 +410,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     return out;
   }, [settings.incomeSources]);
 
-  // Credit Vault Subcategory uses Income Sources and Origins options from Settings
+  // Credit Vault Subcategory uses solely Sources / Origins specified in Settings
   const incomeSubcategoryOptions: string[] = useMemo(() => {
-    const base = [
-      ...(settings.incomeOrigins || []),
-      ...(settings.incomeSources || []),
-      ...DEFAULT_INCOME_ORIGINS,
-      ...DEFAULT_INCOME_SOURCES,
-    ];
+    const userOrigins = (settings.incomeOrigins || [])
+      .map((s) => String(s || '').trim())
+      .filter(Boolean);
+    const base = userOrigins.length > 0 ? userOrigins : DEFAULT_INCOME_ORIGINS;
     const seen = new Set<string>();
     const out: string[] = [];
     for (const item of base) {
@@ -428,7 +428,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       }
     }
     return out;
-  }, [settings.incomeSources, settings.incomeOrigins]);
+  }, [settings.incomeOrigins]);
 
   // Multi-Vault Group Credit, Interest Earnings, and Debit Modal state
   const todayStr = new Date().toISOString().split('T')[0];
