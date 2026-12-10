@@ -3517,7 +3517,7 @@ export default function App() {
               <DashboardView
                 incomes={filteredIncomes}
                 expenses={filteredExpenses}
-                accounts={filteredAccounts}
+                accounts={activeAccounts}
                 transfers={filteredTransfers}
                 allIncomes={incomes}
                 allExpenses={expenses}
@@ -3540,7 +3540,7 @@ export default function App() {
                 expenses={expenses}
                 transfers={filteredTransfers}
                 settings={settings}
-                accounts={filteredAccounts}
+                accounts={activeAccounts}
                 currency={settings.currency}
                 timeRange={timeRange}
                 customDateRange={customDateRange}
@@ -3565,7 +3565,7 @@ export default function App() {
                 incomes={filteredIncomes}
                 transfers={filteredTransfers}
                 settings={settings}
-                accounts={filteredAccounts}
+                accounts={activeAccounts}
                 budgets={budgets}
                 currency={settings.currency}
                 timeRange={timeRange}

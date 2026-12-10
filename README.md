@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.22.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.23.0`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, expense budgeting and savings goal management, account-driven FX currency conversion, Google Drive spreadsheet alignment and side-by-side reconciliation, file import and ingestion, expense intelligence, biometric app security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -95,15 +95,16 @@
 
 ---
 
-## 3. GitHub File Change Summary (`v4.22.0`)
+## 3. GitHub File Change Summary (`v4.23.0`)
 
 Brief summary of changes per file for GitHub commit and release notes:
 
 | File Path | Summary of Changes for GitHub |
 | :--- | :--- |
-| `src/lib/firebase.ts` | Replaced `experimentalForceLongPolling: true` with `experimentalAutoDetectLongPolling: true` so desktop and mobile browsers use fast WebChannel streaming while restrictive proxies still auto-fallback. |
-| `src/lib/firestoreService.ts` | Added atomic chunked Firestore `writeBatch` helpers (`batchSaveIncomeReceipts`, `batchSaveFlexibleExpenses`, and `batchSaveAccountTransfers`) so multi-record saves commit in a single round-trip. |
-| `src/App.tsx` | Deferred root `budgetAlertsCount` evaluation with `useDeferredValue`, removed redundant HTTP snapshot rebroadcasts inside Firestore `onSnapshot` listeners, converted remaining record mutation handlers to functional `prev => ...` updaters to prevent rapid-save overwrites, and added tracked persistence with a one-click Retry Save banner and `beforeunload` guard so no saved record is silently lost. |
-| `package.json` | Bumped package Semantic Version to `4.22.0` aligned with `APP_VERSION`. |
-| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.22.0` and prepended the `v4.22.0` reliability and performance release log entry. |
-| `README.md` | Updated version header and `v4.22.0` per-file GitHub commit change summary using `and` consistently. |
+| `src/App.tsx` | Passed unfiltered `activeAccounts` to `DashboardView`, `IncomeLogView`, and `FlexibleExpensesView` so account dropdowns across the app are unaffected by active date filters. |
+| `src/components/DashboardView.tsx` | Added savings vault earnings and credit aggregation and displayed a brief `Accumulated · Earned` caption on the Savings Accumulated card when vault credits or earnings exist. |
+| `src/components/FlexibleExpensesView.tsx` | Added deployed, credited, and earned vault totals and displayed a brief `Deployed · Earned` caption on the Net Savings Deployed to Causes card when vault credits or earnings exist. |
+| `src/components/AccountsView.tsx` | Redesigned Savings Vault and Account History pop-ups into mobile-friendly bottom sheets with sticky headers and footers; switched Credit Vault to use Income categories and subcategories; added a Group Credit, Interest Earnings, and Debit batch modal in the Savings Vaults header powered by atomic single-batch saving. |
+| `package.json` | Bumped package Semantic Version to `4.23.0` aligned with `APP_VERSION`. |
+| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.23.0` and prepended the `v4.23.0` release log entry. |
+| `README.md` | Updated version header and `v4.23.0` per-file GitHub commit change summary using `and` consistently. |

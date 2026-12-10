@@ -710,6 +710,9 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
     totalExpensesAmount,
     totalDeductionExpensesAmount,
     totalVaultCausesAmount,
+    totalVaultDeployedAmount,
+    totalVaultCreditedAmount,
+    totalVaultEarnedAmount,
     expensesByCurrency,
     deductionExpensesByCurrency,
     vaultCausesByCurrency,
@@ -717,6 +720,9 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
     let expSum = 0;
     let dedExpSum = 0;
     let vaultCausesSum = 0;
+    let vaultDeployedSum = 0;
+    let vaultCreditedSum = 0;
+    let vaultEarnedSum = 0;
     const expMap = new Map<string, number>();
     const dedMap = new Map<string, number>();
     const vaultMap = new Map<string, number>();
@@ -736,10 +742,23 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
       }
 
       if (e.accountId && vaultIdSet.has(e.accountId)) {
-        const signedBase = e.vaultAction === 'credit' ? -baseAmount : baseAmount;
-        const signedAcct =
-          e.vaultAction === 'credit' ? -accountAmount : accountAmount;
+        const isCredit = e.vaultAction === 'credit';
+        const signedBase = isCredit ? -baseAmount : baseAmount;
+        const signedAcct = isCredit ? -accountAmount : accountAmount;
         vaultCausesSum += signedBase;
+        if (isCredit) {
+          vaultCreditedSum += baseAmount;
+          const isEarningsEntry =
+            !e.linkedExpenseId ||
+            (e.subcategory || '').toLowerCase().includes('earning') ||
+            (e.subcategory || '').toLowerCase().includes('interest') ||
+            (e.recipient || '').toLowerCase().startsWith('earnings');
+          if (isEarningsEntry) {
+            vaultEarnedSum += baseAmount;
+          }
+        } else {
+          vaultDeployedSum += baseAmount;
+        }
         addCurrencyBucketAmount(vaultMap, accountCurrency, signedAcct);
       }
     }
@@ -748,6 +767,9 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
       totalExpensesAmount: roundTo2Decimals(expSum),
       totalDeductionExpensesAmount: roundTo2Decimals(dedExpSum),
       totalVaultCausesAmount: roundTo2Decimals(vaultCausesSum),
+      totalVaultDeployedAmount: roundTo2Decimals(vaultDeployedSum),
+      totalVaultCreditedAmount: roundTo2Decimals(vaultCreditedSum),
+      totalVaultEarnedAmount: roundTo2Decimals(vaultEarnedSum),
       expensesByCurrency: mapToCurrencyBucketTotals(expMap, currency),
       deductionExpensesByCurrency: mapToCurrencyBucketTotals(dedMap, currency),
       vaultCausesByCurrency: mapToCurrencyBucketTotals(vaultMap, currency),
@@ -879,6 +901,16 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
                 })),
                 settings
               )}
+            </div>
+          )}
+          {totalVaultCreditedAmount > 0 && (
+            <div className="mt-1 text-[11px] font-medium text-slate-500 break-words">
+              Deployed {formatAmount(totalVaultDeployedAmount, currency)} ·{' '}
+              <span className="text-emerald-700 font-semibold">
+                {totalVaultEarnedAmount > 0
+                  ? `Earned +${formatAmount(totalVaultEarnedAmount, currency)}`
+                  : `Credited +${formatAmount(totalVaultCreditedAmount, currency)}`}
+              </span>
             </div>
           )}
         </div>

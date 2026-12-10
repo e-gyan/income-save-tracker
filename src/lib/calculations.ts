@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.22.0';
+export const APP_VERSION = '4.23.0';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.23.0',
+    date: '2026-12-10',
+    summary:
+      'Decoupled date filters from account dropdowns across Income, Expenses, and Overview, upgraded Savings Vault pop-up modals to mobile-friendly bottom sheets with sticky headers and footers, switched Credit Vault categories and subcategories to Income categories, surfaced brief accumulated and earned captions on Overview Savings Accumulated and Expenses Net Savings Deployed to Causes when earnings exist, and added a Group Credit, Interest Earnings, and Debit batch modal in Savings Vaults backed by atomic Firestore writes.',
+  },
   {
     version: '4.22.0',
     date: '2026-12-10',

@@ -368,6 +368,184 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     [settings.expenseCategoryPreferences]
   );
 
+  // Income categories and subcategories used when crediting a Savings Vault (principal return and interest earnings)
+  const incomeCategoryOptions: string[] = useMemo(() => {
+    const base = [
+      ...(settings.incomeCategories || []),
+      'Investment Return',
+      'Interest',
+      'Dividends',
+      'Savings Earnings',
+    ];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of base) {
+      const clean = String(item || '').trim();
+      if (!clean) continue;
+      const k = clean.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(clean);
+      }
+    }
+    return out;
+  }, [settings.incomeCategories]);
+
+  const incomeSubcategoryOptions: string[] = useMemo(() => {
+    const base = [
+      'Vault Interest',
+      'Cause Earnings',
+      'Principal Return',
+      'Dividend Payout',
+      ...(settings.incomeSources || []),
+      ...(settings.incomeOrigins || []),
+    ];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of base) {
+      const clean = String(item || '').trim();
+      if (!clean) continue;
+      const k = clean.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(clean);
+      }
+    }
+    return out;
+  }, [settings.incomeSources, settings.incomeOrigins]);
+
+  // Multi-Vault Group Credit, Interest Earnings, and Debit Modal state
+  const todayStr = new Date().toISOString().split('T')[0];
+  const [isMultiVaultBatchOpen, setIsMultiVaultBatchOpen] = useState(false);
+  const [multiVaultBatchDate, setMultiVaultBatchDate] = useState(todayStr);
+  const [multiVaultBatchIncomeCat, setMultiVaultBatchIncomeCat] = useState(
+    'Investment Return'
+  );
+  const [multiVaultBatchDrafts, setMultiVaultBatchDrafts] = useState<
+    Record<
+      string,
+      {
+        selected: boolean;
+        creditAmount: string;
+        earningsAmount: string;
+        debitAmount: string;
+        note: string;
+      }
+    >
+  >({});
+  const [isSubmittingMultiVaultBatch, setIsSubmittingMultiVaultBatch] =
+    useState(false);
+
+  const handleOpenMultiVaultBatch = () => {
+    setMultiVaultBatchDate(todayStr);
+    setMultiVaultBatchIncomeCat(
+      incomeCategoryOptions[0] || 'Investment Return'
+    );
+    const initialDrafts: typeof multiVaultBatchDrafts = {};
+    for (const s of savingsSummaries) {
+      initialDrafts[s.account.id] = {
+        selected: true,
+        creditAmount: '',
+        earningsAmount: '',
+        debitAmount: '',
+        note: '',
+      };
+    }
+    setMultiVaultBatchDrafts(initialDrafts);
+    setIsMultiVaultBatchOpen(true);
+  };
+
+  const handleSubmitMultiVaultBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddExpenses || isSubmittingMultiVaultBatch) return;
+
+    const batchId = `vault_group_${Date.now()}`;
+    const payloads: Omit<FlexibleExpense, 'id' | 'createdAt' | 'userId'>[] = [];
+    const defaultExpCat = categoryPreferences[0]?.name || 'Savings Cause';
+    const defaultExpSub = categoryPreferences[0]?.subcategories?.[0] || defaultExpCat;
+    const incomeCatLabel = multiVaultBatchIncomeCat || incomeCategoryOptions[0] || 'Investment Return';
+
+    for (const s of savingsSummaries) {
+      const draft = multiVaultBatchDrafts[s.account.id];
+      if (!draft || !draft.selected) continue;
+
+      const vaultCurr = getAccountCurrency(s.account, currency);
+      const cleanName = getVaultCleanName(s.account.name);
+      const noteText = draft.note.trim();
+
+      const creditAmt = roundTo2Decimals(Math.max(0, parseFloat(draft.creditAmount) || 0));
+      const earnAmt = roundTo2Decimals(Math.max(0, parseFloat(draft.earningsAmount) || 0));
+      const debitAmt = roundTo2Decimals(Math.max(0, parseFloat(draft.debitAmount) || 0));
+
+      if (creditAmt > 0) {
+        const conv = convertCurrency2dp(creditAmt, vaultCurr, currency, fxSnapshot);
+        payloads.push({
+          batchId,
+          date: multiVaultBatchDate || todayStr,
+          accountId: s.account.id,
+          recipient: noteText || `${cleanName} Credit`,
+          category: incomeCatLabel,
+          subcategory: 'Principal Return',
+          notes: noteText || `Group vault credit (${cleanName})`,
+          description: 'Principal Return',
+          currency: vaultCurr,
+          originalAmount: creditAmt,
+          exchangeRate: conv.exchangeRate2dp,
+          amount: conv.convertedAmount,
+          vaultAction: 'credit',
+        });
+      }
+
+      if (earnAmt > 0) {
+        const conv = convertCurrency2dp(earnAmt, vaultCurr, currency, fxSnapshot);
+        payloads.push({
+          batchId,
+          date: multiVaultBatchDate || todayStr,
+          accountId: s.account.id,
+          recipient: `Earnings · ${noteText || cleanName}`,
+          category: incomeCatLabel,
+          subcategory: 'Vault Interest',
+          notes: noteText ? `Interest and earnings · ${noteText}` : `Interest and earnings on ${cleanName}`,
+          description: 'Vault Interest',
+          currency: vaultCurr,
+          originalAmount: earnAmt,
+          exchangeRate: conv.exchangeRate2dp,
+          amount: conv.convertedAmount,
+          vaultAction: 'credit',
+        });
+      }
+
+      if (debitAmt > 0) {
+        const conv = convertCurrency2dp(debitAmt, vaultCurr, currency, fxSnapshot);
+        payloads.push({
+          batchId,
+          date: multiVaultBatchDate || todayStr,
+          accountId: s.account.id,
+          recipient: noteText || `${cleanName} Cause`,
+          category: defaultExpCat,
+          subcategory: defaultExpSub,
+          notes: noteText || `Group vault debit (${cleanName})`,
+          description: defaultExpSub,
+          currency: vaultCurr,
+          originalAmount: debitAmt,
+          exchangeRate: conv.exchangeRate2dp,
+          amount: conv.convertedAmount,
+          vaultAction: 'debit',
+        });
+      }
+    }
+
+    if (payloads.length === 0) return;
+
+    setIsSubmittingMultiVaultBatch(true);
+    try {
+      await onAddExpenses(payloads);
+      setIsMultiVaultBatchOpen(false);
+    } finally {
+      setIsSubmittingMultiVaultBatch(false);
+    }
+  };
+
   // Helper to resolve which Main Account holds a Virtual Account or Savings Vault's balance
   const getVaultCustodianAccountId = (vaultAcc: FinancialAccount): string => {
     return (
@@ -875,12 +1053,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           date: causeDate,
           accountId: creditVaultAccount.id,
           recipient: `Earnings · ${toLabel}`,
-          category: catLabel || 'Savings Earnings',
-          subcategory: 'Cause Earnings',
+          category: catLabel || incomeCategoryOptions[0] || 'Investment Return',
+          subcategory: subLabel || 'Vault Interest',
           notes: noteLabel
             ? `Earnings from ${toLabel} · ${noteLabel}`
             : `Earnings from committed cause (${toLabel})`,
-          description: 'Cause Earnings',
+          description: subLabel || 'Vault Interest',
           currency: selectedCurr,
           originalAmount: rawEarningsAmt,
           exchangeRate: earnConv.exchangeRate2dp,
@@ -2426,34 +2604,48 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
             <div
               onClick={() => setIsSavingsVaultsCollapsed((prev) => !prev)}
-              className={`flex items-center justify-between gap-3 cursor-pointer select-none ${
+              className={`flex flex-wrap items-center justify-between gap-2.5 cursor-pointer select-none ${
                 isSavingsVaultsCollapsed ? '' : 'border-b border-slate-100 pb-3.5 mb-4'
               }`}
             >
               <h2 className="font-display text-sm sm:text-base font-semibold text-slate-900">
                 Savings Vaults ({savingsSummaries.length})
               </h2>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsSavingsVaultsCollapsed((prev) => !prev);
-                }}
-                className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 shrink-0"
-              >
-                <span>{isSavingsVaultsCollapsed ? 'Expand' : 'Collapse'}</span>
-                <svg
-                  className={`h-3.5 w-3.5 text-slate-500 transition-transform ${
-                    isSavingsVaultsCollapsed ? '' : 'rotate-180'
-                  }`}
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
+              <div className="flex items-center gap-2 shrink-0">
+                {savingsSummaries.length > 0 && onAddExpenses && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleOpenMultiVaultBatch();
+                    }}
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    Group Credit and Debit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsSavingsVaultsCollapsed((prev) => !prev);
+                  }}
+                  className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 shrink-0"
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
+                  <span>{isSavingsVaultsCollapsed ? 'Expand' : 'Collapse'}</span>
+                  <svg
+                    className={`h-3.5 w-3.5 text-slate-500 transition-transform ${
+                      isSavingsVaultsCollapsed ? '' : 'rotate-180'
+                    }`}
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
             {!isSavingsVaultsCollapsed && (
@@ -2498,82 +2690,95 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         </div>
       </div>
 
-      {/* Pop-Up Modal: Debit or Credit Savings Vault for a Cause */}
+      {/* Pop-Up Modal: Debit or Credit Savings Vault (Mobile-First Bottom Sheet) */}
       {creditVaultAccount && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4"
           onClick={() => setCreditVaultAccount(null)}
         >
           <div
-            className="w-full max-w-md max-h-[88dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl space-y-4 my-auto"
+            className="w-full sm:max-w-lg max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="font-display text-base font-semibold text-slate-900">
-                  {vaultModalMode === 'debit'
-                    ? 'Debit Savings Vault for Cause'
-                    : 'Credit Savings Vault (Cause Ended)'}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {vaultModalMode === 'debit'
-                    ? `Deduct from ${getVaultCleanName(creditVaultAccount.name)} and its attached main account`
-                    : `Credit ${getVaultCleanName(creditVaultAccount.name)} and its attached main account`}
-                </p>
+            {/* Sticky Header */}
+            <div className="shrink-0 border-b border-slate-100 px-4 sm:px-5 pt-2.5 sm:pt-4 pb-3 bg-white">
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2.5 sm:hidden" />
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="font-display text-base font-semibold text-slate-900">
+                    {vaultModalMode === 'debit'
+                      ? 'Debit Savings Vault'
+                      : 'Credit Savings Vault'}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {vaultModalMode === 'debit'
+                      ? `Deduct from ${getVaultCleanName(creditVaultAccount.name)} and its attached main account`
+                      : `Credit principal and income earnings to ${getVaultCleanName(creditVaultAccount.name)}`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreditVaultAccount(null)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 shrink-0"
+                >
+                  Close
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setCreditVaultAccount(null)}
-                className="text-xs text-slate-400 hover:text-slate-700"
-              >
-                Close
-              </button>
+
+              {/* Mode Switcher: Debit vs Credit */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-100 p-1 mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVaultModalMode('debit');
+                    setSelectedDebitInstanceId('');
+                    setSelectedGroupDebitIds([]);
+                    setHasCauseEarnings(false);
+                    setCauseEarningsAmount('');
+                    const firstExpCat = categoryPreferences[0]?.name || '';
+                    setCauseCategory(firstExpCat);
+                    setCauseSubcategory(categoryPreferences[0]?.subcategories?.[0] || '');
+                  }}
+                  className={`rounded-md py-2 px-2.5 text-xs font-semibold transition-colors ${
+                    vaultModalMode === 'debit'
+                      ? 'bg-rose-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Debit Vault (Outflow)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVaultModalMode('credit');
+                    setCauseCategory(incomeCategoryOptions[0] || 'Investment Return');
+                    setCauseSubcategory('Vault Interest');
+                    if (activeVaultDebitEntries.length > 1) {
+                      const allIds = activeVaultDebitEntries.map((i) => i.expense.id);
+                      setCreditScopeMode('group');
+                      setSelectedGroupDebitIds(allIds);
+                      syncGroupSelectionFields(allIds, activeVaultDebitEntries, causeCurrency);
+                    } else if (activeVaultDebitEntries.length === 1) {
+                      setCreditScopeMode('single');
+                      handleSelectDebitInstanceToCredit(activeVaultDebitEntries[0].expense.id);
+                    }
+                  }}
+                  className={`rounded-md py-2 px-2.5 text-xs font-semibold transition-colors ${
+                    vaultModalMode === 'credit'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Credit Vault (Inflow)
+                </button>
+              </div>
             </div>
 
-            {/* Mode Switcher: Debit vs Credit */}
-            <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setVaultModalMode('debit');
-                  setSelectedDebitInstanceId('');
-                  setSelectedGroupDebitIds([]);
-                  setHasCauseEarnings(false);
-                  setCauseEarningsAmount('');
-                }}
-                className={`rounded-md py-1.5 px-2.5 text-xs font-semibold transition-colors ${
-                  vaultModalMode === 'debit'
-                    ? 'bg-rose-600 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Debit Vault (Outflow)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setVaultModalMode('credit');
-                  if (activeVaultDebitEntries.length > 1) {
-                    const allIds = activeVaultDebitEntries.map((i) => i.expense.id);
-                    setCreditScopeMode('group');
-                    setSelectedGroupDebitIds(allIds);
-                    syncGroupSelectionFields(allIds, activeVaultDebitEntries, causeCurrency);
-                  } else if (activeVaultDebitEntries.length === 1) {
-                    setCreditScopeMode('single');
-                    handleSelectDebitInstanceToCredit(activeVaultDebitEntries[0].expense.id);
-                  }
-                }}
-                className={`rounded-md py-1.5 px-2.5 text-xs font-semibold transition-colors ${
-                  vaultModalMode === 'credit'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Credit Vault (Inflow)
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitCreditCause} className="space-y-3.5">
+            <form
+              id="vault-cause-modal-form"
+              onSubmit={handleSubmitCreditCause}
+              className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-3.5"
+            >
               {/* When in Credit Mode and active debits exist: Single vs Group Credit */}
               {vaultModalMode === 'credit' &&
                 activeVaultDebitEntries.length > 0 && (
@@ -2957,12 +3162,28 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 );
               })()}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Category
+                    {vaultModalMode === 'credit' ? 'Income Category' : 'Category'}
                   </label>
-                  {categoryPreferences.length > 0 ? (
+                  {vaultModalMode === 'credit' ? (
+                    <select
+                      value={
+                        incomeCategoryOptions.includes(causeCategory)
+                          ? causeCategory
+                          : incomeCategoryOptions[0] || 'Investment Return'
+                      }
+                      onChange={(e) => setCauseCategory(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 focus:outline-none"
+                    >
+                      {incomeCategoryOptions.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  ) : categoryPreferences.length > 0 ? (
                     <select
                       value={causeCategory}
                       onChange={(e) => {
@@ -2973,7 +3194,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         );
                         setCauseSubcategory(matched?.subcategories?.[0] || '');
                       }}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 focus:outline-none"
                     >
                       <option value="">Select Category</option>
                       {categoryPreferences.map((cat) => (
@@ -2988,16 +3209,34 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       value={causeCategory}
                       onChange={(e) => setCauseCategory(e.target.value)}
                       placeholder="Category (or set in Settings)"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
                     />
                   )}
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Subcategory
+                    {vaultModalMode === 'credit'
+                      ? 'Income Subcategory'
+                      : 'Subcategory'}
                   </label>
-                  {(() => {
+                  {vaultModalMode === 'credit' ? (
+                    <select
+                      value={
+                        incomeSubcategoryOptions.includes(causeSubcategory)
+                          ? causeSubcategory
+                          : 'Vault Interest'
+                      }
+                      onChange={(e) => setCauseSubcategory(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 focus:outline-none"
+                    >
+                      {incomeSubcategoryOptions.map((sub) => (
+                        <option key={sub} value={sub}>
+                          {sub}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (() => {
                     const matched = categoryPreferences.find(
                       (c) => c.name === causeCategory
                     );
@@ -3006,7 +3245,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       <select
                         value={causeSubcategory}
                         onChange={(e) => setCauseSubcategory(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 focus:outline-none"
                       >
                         <option value="">None</option>
                         {subs.map((sub) => (
@@ -3021,7 +3260,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         value={causeSubcategory}
                         onChange={(e) => setCauseSubcategory(e.target.value)}
                         placeholder="Optional subcategory"
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
                       />
                     );
                   })()}
@@ -3037,58 +3276,324 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   value={causeNotes}
                   onChange={(e) => setCauseNotes(e.target.value)}
                   placeholder="Certificate / reference notes"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
                 />
               </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setCreditVaultAccount(null)}
-                  className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    isSubmittingCause ||
-                    !causeRecipient.trim() ||
-                    (vaultModalMode === 'debit'
-                      ? (parseFloat(causeAmount) || 0) <= 0
-                      : (parseFloat(causeAmount) || 0) <= 0 &&
-                        (!hasCauseEarnings ||
-                          (parseFloat(causeEarningsAmount) || 0) <= 0))
-                  }
-                  className={`rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-40 ${
-                    vaultModalMode === 'credit'
-                      ? 'bg-emerald-600 hover:bg-emerald-700'
-                      : 'bg-rose-600 hover:bg-rose-700'
-                  }`}
-                >
-                  {isSubmittingCause
-                    ? 'Saving...'
-                    : vaultModalMode === 'credit'
-                    ? creditScopeMode === 'group' &&
-                      selectedActiveVaultDebits.length > 1
-                      ? `Group Credit (${selectedActiveVaultDebits.length})`
-                      : 'Credit Vault'
-                    : 'Debit Vault'}
-                </button>
-              </div>
             </form>
+
+            {/* Sticky Footer */}
+            <div className="shrink-0 flex items-center justify-end gap-2 border-t border-slate-100 bg-white px-4 sm:px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setCreditVaultAccount(null)}
+                className="flex-1 sm:flex-none rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 sm:py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="vault-cause-modal-form"
+                disabled={
+                  isSubmittingCause ||
+                  !causeRecipient.trim() ||
+                  (vaultModalMode === 'debit'
+                    ? (parseFloat(causeAmount) || 0) <= 0
+                    : (parseFloat(causeAmount) || 0) <= 0 &&
+                      (!hasCauseEarnings ||
+                        (parseFloat(causeEarningsAmount) || 0) <= 0))
+                }
+                className={`flex-1 sm:flex-none rounded-lg px-4 py-2.5 sm:py-2 text-xs font-semibold text-white disabled:opacity-40 ${
+                  vaultModalMode === 'credit'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-rose-600 hover:bg-rose-700'
+                }`}
+              >
+                {isSubmittingCause
+                  ? 'Saving...'
+                  : vaultModalMode === 'credit'
+                  ? creditScopeMode === 'group' &&
+                    selectedActiveVaultDebits.length > 1
+                    ? `Group Credit (${selectedActiveVaultDebits.length})`
+                    : 'Credit Vault'
+                  : 'Debit Vault'}
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Pop-Up Account History Modal (Contains all details & actions for the selected Account or Savings Vault) */}
+      {/* Multi-Vault Group Credit, Interest Earnings, and Debit Modal */}
+      {isMultiVaultBatchOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setIsMultiVaultBatchOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="shrink-0 border-b border-slate-100 px-4 sm:px-5 pt-2.5 sm:pt-4 pb-3 bg-white">
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2.5 sm:hidden" />
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="font-display text-base font-semibold text-slate-900">
+                    Group Credit, Interest Earnings, and Debit
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Indicate principal credit, interest earnings, or debit across your savings vaults in one fast save
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMultiVaultBatchOpen(false)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 shrink-0"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    value={multiVaultBatchDate}
+                    onChange={(e) => setMultiVaultBatchDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Income Category (Credits and Earnings)
+                  </label>
+                  <select
+                    value={multiVaultBatchIncomeCat}
+                    onChange={(e) => setMultiVaultBatchIncomeCat(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none"
+                  >
+                    {incomeCategoryOptions.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <form
+              id="multi-vault-batch-form"
+              onSubmit={handleSubmitMultiVaultBatch}
+              className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-3.5 space-y-3 bg-slate-50/50"
+            >
+              {savingsSummaries.map((s) => {
+                const draft = multiVaultBatchDrafts[s.account.id] || {
+                  selected: false,
+                  creditAmount: '',
+                  earningsAmount: '',
+                  debitAmount: '',
+                  note: '',
+                };
+                const vaultCurr = getAccountCurrency(s.account, currency);
+                const cleanName = getVaultCleanName(s.account.name);
+                return (
+                  <div
+                    key={s.account.id}
+                    className={`rounded-xl border p-3.5 space-y-2.5 transition-colors ${
+                      draft.selected
+                        ? 'border-slate-300 bg-white'
+                        : 'border-slate-200/70 bg-slate-50 opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={draft.selected}
+                          onChange={(e) =>
+                            setMultiVaultBatchDrafts((prev) => ({
+                              ...prev,
+                              [s.account.id]: {
+                                ...draft,
+                                selected: e.target.checked,
+                              },
+                            }))
+                          }
+                          className="h-4 w-4 rounded border-slate-300 text-emerald-600 shrink-0"
+                        />
+                        <span className="font-display text-xs font-semibold text-slate-900 truncate">
+                          {cleanName}
+                        </span>
+                      </label>
+                      <span className="font-mono text-xs font-semibold text-slate-700 shrink-0">
+                        {formatAmount(
+                          s.nativeCurrentCashBalance ?? s.currentCashBalance,
+                          vaultCurr
+                        )}
+                      </span>
+                    </div>
+
+                    {draft.selected && (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-medium text-emerald-800 mb-0.5">
+                              Credit Principal ({vaultCurr})
+                            </label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="0.01"
+                              value={draft.creditAmount}
+                              onChange={(e) =>
+                                setMultiVaultBatchDrafts((prev) => ({
+                                  ...prev,
+                                  [s.account.id]: {
+                                    ...draft,
+                                    creditAmount: e.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder="0.00"
+                              className="w-full rounded-lg border border-emerald-200 bg-white px-2.5 py-2 font-mono text-xs text-right text-emerald-700 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-medium text-emerald-800 mb-0.5">
+                              Interest / Earnings ({vaultCurr})
+                            </label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="0.01"
+                              value={draft.earningsAmount}
+                              onChange={(e) =>
+                                setMultiVaultBatchDrafts((prev) => ({
+                                  ...prev,
+                                  [s.account.id]: {
+                                    ...draft,
+                                    earningsAmount: e.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder="0.00"
+                              className="w-full rounded-lg border border-emerald-200 bg-white px-2.5 py-2 font-mono text-xs text-right text-emerald-700 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-medium text-rose-700 mb-0.5">
+                              Debit Outflow ({vaultCurr})
+                            </label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="0.01"
+                              value={draft.debitAmount}
+                              onChange={(e) =>
+                                setMultiVaultBatchDrafts((prev) => ({
+                                  ...prev,
+                                  [s.account.id]: {
+                                    ...draft,
+                                    debitAmount: e.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder="0.00"
+                              className="w-full rounded-lg border border-rose-200 bg-white px-2.5 py-2 font-mono text-xs text-right text-rose-600 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={draft.note}
+                          onChange={(e) =>
+                            setMultiVaultBatchDrafts((prev) => ({
+                              ...prev,
+                              [s.account.id]: {
+                                ...draft,
+                                note: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="Optional cause or reference note"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </form>
+
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-white px-4 sm:px-5 py-3">
+              {(() => {
+                let totalCredit = 0;
+                let totalEarn = 0;
+                let totalDebit = 0;
+                for (const s of savingsSummaries) {
+                  const d = multiVaultBatchDrafts[s.account.id];
+                  if (!d || !d.selected) continue;
+                  const vCurr = getAccountCurrency(s.account, currency);
+                  const c = Math.max(0, parseFloat(d.creditAmount) || 0);
+                  const e = Math.max(0, parseFloat(d.earningsAmount) || 0);
+                  const db = Math.max(0, parseFloat(d.debitAmount) || 0);
+                  if (c > 0) totalCredit += convertCurrency2dp(c, vCurr, currency, fxSnapshot).convertedAmount;
+                  if (e > 0) totalEarn += convertCurrency2dp(e, vCurr, currency, fxSnapshot).convertedAmount;
+                  if (db > 0) totalDebit += convertCurrency2dp(db, vCurr, currency, fxSnapshot).convertedAmount;
+                }
+                const hasAny = totalCredit > 0 || totalEarn > 0 || totalDebit > 0;
+                return (
+                  <>
+                    <div className="text-[11px] font-mono text-slate-600">
+                      {hasAny ? (
+                        <span>
+                          {totalCredit > 0 ? `Credit +${formatAmount(totalCredit, currency)} ` : ''}
+                          {totalEarn > 0 ? `· Earned +${formatAmount(totalEarn, currency)} ` : ''}
+                          {totalDebit > 0 ? `· Debit -${formatAmount(totalDebit, currency)}` : ''}
+                        </span>
+                      ) : (
+                        <span>Enter amounts on any selected vault</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                      <button
+                        type="button"
+                        onClick={() => setIsMultiVaultBatchOpen(false)}
+                        className="flex-1 sm:flex-none rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 sm:py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        form="multi-vault-batch-form"
+                        disabled={isSubmittingMultiVaultBatch || !hasAny}
+                        className="flex-1 sm:flex-none rounded-lg bg-slate-900 px-4 py-2.5 sm:py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40"
+                      >
+                        {isSubmittingMultiVaultBatch ? 'Saving...' : 'Save Batch'}
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pop-Up Account History Modal (Mobile-First Bottom Sheet) */}
       {selectedHistorySummary && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-2.5 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4"
           onClick={() => setHistoryModalAccountId(null)}
         >
           <div
-            className="w-full max-w-2xl max-h-[88dvh] sm:max-h-[90vh] flex flex-col rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden my-auto"
+            className="w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}

@@ -182,6 +182,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       manualExpensesTotal += baseAmount;
       addCurrencyBucketAmount(expensesByCurrMap, accountCurrency, accountAmount);
     }
+
+    // Track savings vault credits and interest/earnings separately so Overview can inform
+    // the user what was accumulated and what has been earned (only when present)
+    let vaultCreditedTotal = 0;
+    let vaultEarnedTotal = 0;
+    for (const e of expenses) {
+      if (e.vaultAction !== 'credit') continue;
+      const { baseAmount } = getExpenseNativeAndBaseAmount(
+        e,
+        settings,
+        accounts,
+        fxSnapshot
+      );
+      vaultCreditedTotal += baseAmount;
+      const isEarningsEntry =
+        !e.linkedExpenseId ||
+        (e.subcategory || '').toLowerCase().includes('earning') ||
+        (e.subcategory || '').toLowerCase().includes('interest') ||
+        (e.recipient || '').toLowerCase().startsWith('earnings');
+      if (isEarningsEntry) {
+        vaultEarnedTotal += baseAmount;
+      }
+    }
+    vaultCreditedTotal = Math.round(vaultCreditedTotal * 100) / 100;
+    vaultEarnedTotal = Math.round(vaultEarnedTotal * 100) / 100;
     const manualVaultBreakdown = getManualSavingsVaultTransfersBreakdown(
       transfers,
       accounts,
@@ -222,6 +247,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       totalGross,
       totalDeductions,
       totalSavings,
+      vaultCreditedTotal,
+      vaultEarnedTotal,
       manualVaultTransferCount: manualVaultBreakdown.manualToVaultCount,
       manualVaultTransferNet: manualVaultBreakdown.netManualToVaultBase,
       otherDeductions,
@@ -426,6 +453,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 }`
               : ''}
           </div>
+          {(incomeMetrics.vaultEarnedTotal > 0 ||
+            incomeMetrics.vaultCreditedTotal > 0) && (
+            <div className="mt-1 text-[11px] font-medium text-slate-500 break-words">
+              Accumulated {formatAmount(incomeMetrics.totalSavings, currency)} ·{' '}
+              <span className="text-emerald-700 font-semibold">
+                {incomeMetrics.vaultEarnedTotal > 0
+                  ? `Earned +${formatAmount(incomeMetrics.vaultEarnedTotal, currency)}`
+                  : `Credited +${formatAmount(incomeMetrics.vaultCreditedTotal, currency)}`}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
