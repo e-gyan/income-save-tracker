@@ -704,13 +704,25 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.23.0';
+export const APP_VERSION = '4.24.0';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.24.0',
+    date: '2026-12-10',
+    summary:
+      'Pinned an always-visible top-right Close icon button on the Savings Vault and Account display modal for mobile screens, defaulted Debit Vault category to Investment and Savings Plans and Credit Vault category to Income Sources (defaulting to Financial Earnings) with Income Sources and Origins subcategories, and prevented duplicate budgets across creation, modification, and recurring rollovers.',
+  },
+  {
+    version: '4.23.1',
+    date: '2026-12-10',
+    summary:
+      'Fixed Account and Deduct from Account dropdowns in Income and Expenses so displayed account balances and live spend checks always compute from all-time unfiltered ledger records regardless of the active date filter.',
+  },
   {
     version: '4.23.0',
     date: '2026-12-10',

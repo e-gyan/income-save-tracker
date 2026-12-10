@@ -525,20 +525,45 @@ export function reconcileRecurringBudgets(
       changedBudgets.push(archivedBudget);
 
       const seriesRootId = b.parentRecurringBudgetId || b.id;
+      const bNormName = (b.name || '').trim().toLowerCase();
+      const bSubSig = [...(b.subcategories || [])]
+        .map((s) => s.trim().toLowerCase())
+        .sort()
+        .join('|');
+      const matchesSeriesOrSignature = (other: FinancialBudget) => {
+        if (other.id === b.id || other.isArchivedPeriod) return false;
+        const otherRoot = other.parentRecurringBudgetId || other.id;
+        if (otherRoot === seriesRootId) return true;
+        if (bNormName && (other.name || '').trim().toLowerCase() === bNormName) {
+          return true;
+        }
+        if (
+          other.purposeType === b.purposeType &&
+          other.periodType === b.periodType &&
+          (other.accountId || '') === (b.accountId || '') &&
+          bSubSig &&
+          [...(other.subcategories || [])]
+            .map((s) => s.trim().toLowerCase())
+            .sort()
+            .join('|') === bSubSig
+        ) {
+          return true;
+        }
+        return false;
+      };
+
       const alreadyRecreated =
         budgets.some(
           (other) =>
-            !other.isArchivedPeriod &&
             other.activePeriodStart === newStartYmd &&
             other.activePeriodEnd === newEndYmd &&
-            (other.parentRecurringBudgetId === seriesRootId ||
-              other.name.toLowerCase() === b.name.toLowerCase())
+            matchesSeriesOrSignature(other)
         ) ||
         newlyCreatedBudgets.some(
           (nb) =>
             nb.activePeriodStart === newStartYmd &&
             nb.activePeriodEnd === newEndYmd &&
-            nb.parentRecurringBudgetId === seriesRootId
+            matchesSeriesOrSignature(nb)
         );
 
       if (!alreadyRecreated) {

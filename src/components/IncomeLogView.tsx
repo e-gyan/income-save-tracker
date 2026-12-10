@@ -76,6 +76,8 @@ interface IncomeLogViewProps {
   incomes: IncomeReceipt[];
   expenses?: FlexibleExpense[];
   transfers?: AccountTransfer[];
+  allIncomes?: IncomeReceipt[];
+  allTransfers?: AccountTransfer[];
   settings: UserSettings;
   accounts: FinancialAccount[];
   currency: string;
@@ -113,6 +115,8 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
   incomes,
   expenses = [],
   transfers = [],
+  allIncomes,
+  allTransfers,
   settings,
   accounts,
   currency,
@@ -131,9 +135,19 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
   onOpenDeductionAgent,
   expandFormTrigger,
 }) => {
+  const balanceIncomes = allIncomes ?? incomes;
+  const balanceTransfers = allTransfers ?? transfers;
+
   const { summaries } = useMemo(
-    () => calculateAccountSummaries(accounts, incomes, expenses, settings, transfers),
-    [accounts, incomes, expenses, settings, transfers]
+    () =>
+      calculateAccountSummaries(
+        accounts,
+        balanceIncomes,
+        expenses,
+        settings,
+        balanceTransfers
+      ),
+    [accounts, balanceIncomes, expenses, settings, balanceTransfers]
   );
 
   const accountBalanceMap = useMemo(() => {

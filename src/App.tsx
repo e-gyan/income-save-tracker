@@ -2295,11 +2295,46 @@ export default function App() {
     const isExpiredNow = Boolean(activePeriodEnd && todayYmd > activePeriodEnd);
     const shouldAutoRecreate = Boolean(budgetData.autoRecreate);
 
+    const normName = (budgetData.name || '').trim().toLowerCase();
+    const incomingSubSig = [...(budgetData.subcategories || [])]
+      .map((s) => s.trim().toLowerCase())
+      .sort()
+      .join('|');
+    const incomingPurpose = budgetData.purposeType === 'goal' ? 'goal' : 'budget';
+
+    // Deduplicate against any existing active budget with the same id, normalized name,
+    // or identical purpose/period/subcategories/account signature so modifying or re-saving
+    // never spawns a duplicate budget.
+    const existingById = budgetData.id
+      ? budgets.find((b) => b.id === budgetData.id)
+      : undefined;
+    const duplicateActiveMatch = budgets.find((b) => {
+      if (b.isArchivedPeriod) return false;
+      if (existingById && b.id === existingById.id) return false;
+      const sameName = Boolean(normName) && (b.name || '').trim().toLowerCase() === normName;
+      const bSubSig = [...(b.subcategories || [])]
+        .map((s) => s.trim().toLowerCase())
+        .sort()
+        .join('|');
+      const sameSignature =
+        (b.purposeType === 'goal' ? 'goal' : 'budget') === incomingPurpose &&
+        b.periodType === budgetData.periodType &&
+        (b.accountId || '') === (budgetData.accountId || '') &&
+        Boolean(incomingSubSig) &&
+        bSubSig === incomingSubSig;
+      return sameName || sameSignature;
+    });
+
+    const targetId =
+      existingById?.id || duplicateActiveMatch?.id || budgetData.id || `bgt_${Date.now()}`;
+    const targetCreatedAt =
+      existingById?.createdAt || duplicateActiveMatch?.createdAt || budgetData.createdAt || nowIso;
+
     const budgetWithUser: FinancialBudget = {
       ...budgetData,
-      id: budgetData.id || `bgt_${Date.now()}`,
+      id: targetId,
       userId: effectiveUserId,
-      purposeType: budgetData.purposeType === 'goal' ? 'goal' : 'budget',
+      purposeType: incomingPurpose,
       activePeriodStart,
       activePeriodEnd,
       autoRecreate: shouldAutoRecreate,
@@ -2309,14 +2344,22 @@ export default function App() {
           : undefined,
       isArchivedPeriod: false,
       isExpiredDisabled: isExpiredNow && !shouldAutoRecreate,
-      createdAt: budgetData.createdAt || nowIso,
+      createdAt: targetCreatedAt,
       updatedAt: nowIso,
     };
 
-    const exists = budgets.some((b) => b.id === budgetWithUser.id);
+    const duplicateToRemoveId =
+      existingById && duplicateActiveMatch && duplicateActiveMatch.id !== existingById.id
+        ? duplicateActiveMatch.id
+        : null;
+
+    const baseWithoutDup = duplicateToRemoveId
+      ? budgets.filter((b) => b.id !== duplicateToRemoveId)
+      : budgets;
+    const exists = baseWithoutDup.some((b) => b.id === budgetWithUser.id);
     const rawNextBudgets = exists
-      ? budgets.map((b) => (b.id === budgetWithUser.id ? budgetWithUser : b))
-      : [budgetWithUser, ...budgets];
+      ? baseWithoutDup.map((b) => (b.id === budgetWithUser.id ? budgetWithUser : b))
+      : [budgetWithUser, ...baseWithoutDup];
 
     const reconciled = reconcileRecurringBudgets(rawNextBudgets);
     const finalBudgets = reconciled.hasChanges
@@ -2326,20 +2369,20 @@ export default function App() {
     setBudgets(finalBudgets);
     setLocalData('budgets', finalBudgets, effectiveUserId);
 
-    (async () => {
-      try {
-        if (currentUser) {
-          await saveFinancialBudget(effectiveUserId, budgetWithUser);
-          if (reconciled.hasChanges) {
-            for (const cb of reconciled.changedBudgets) {
-              await saveFinancialBudget(effectiveUserId, cb);
-            }
-          }
+    if (currentUser) {
+      const uid = currentUser.uid;
+      runTrackedPersistence('Budget save', async () => {
+        await saveFinancialBudget(uid, budgetWithUser);
+        if (duplicateToRemoveId) {
+          await deleteFinancialBudget(uid, duplicateToRemoveId);
         }
-      } catch (err) {
-        console.error('Budget save error:', err);
-      }
-    })();
+        if (reconciled.hasChanges) {
+          await Promise.all(
+            reconciled.changedBudgets.map((cb) => saveFinancialBudget(uid, cb))
+          );
+        }
+      });
+    }
   };
 
   const handleDeleteBudget = async (budgetId: string) => {
@@ -3539,6 +3582,8 @@ export default function App() {
                 incomes={filteredIncomes}
                 expenses={expenses}
                 transfers={filteredTransfers}
+                allIncomes={incomes}
+                allTransfers={transfers}
                 settings={settings}
                 accounts={activeAccounts}
                 currency={settings.currency}
@@ -3564,6 +3609,9 @@ export default function App() {
                 expenses={filteredExpenses}
                 incomes={filteredIncomes}
                 transfers={filteredTransfers}
+                allExpenses={expenses}
+                allIncomes={incomes}
+                allTransfers={transfers}
                 settings={settings}
                 accounts={activeAccounts}
                 budgets={budgets}

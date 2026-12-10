@@ -27,6 +27,8 @@ import {
   formatAccountCardBalanceByMode,
   resolveIntuitiveSubcategoryColor,
   DEFAULT_ACCOUNT_TYPES,
+  DEFAULT_INCOME_SOURCES,
+  DEFAULT_INCOME_ORIGINS,
 } from '../lib/calculations.ts';
 import {
   SUPPORTED_CURRENCIES,
@@ -368,14 +370,29 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     [settings.expenseCategoryPreferences]
   );
 
-  // Income categories and subcategories used when crediting a Savings Vault (principal return and interest earnings)
+  // Default Debit category: "Investment and Savings Plans" (matched from Settings or explicit default)
+  const defaultDebitCategoryName: string = useMemo(() => {
+    const matched = categoryPreferences.find((c) => {
+      const norm = c.name.toLowerCase().replace(/&/g, ' and ').replace(/\s+/g, ' ').trim();
+      return (
+        norm === 'investment and savings plans' ||
+        (norm.includes('investment') && norm.includes('saving'))
+      );
+    });
+    return matched?.name || 'Investment and Savings Plans';
+  }, [categoryPreferences]);
+
+  const defaultDebitSubcategoryName: string = useMemo(() => {
+    const matched = categoryPreferences.find((c) => c.name === defaultDebitCategoryName);
+    return matched?.subcategories?.[0] || '';
+  }, [categoryPreferences, defaultDebitCategoryName]);
+
+  // Credit Vault Category uses Income Sources from Settings with "Financial Earnings" as default
   const incomeCategoryOptions: string[] = useMemo(() => {
     const base = [
-      ...(settings.incomeCategories || []),
-      'Investment Return',
-      'Interest',
-      'Dividends',
-      'Savings Earnings',
+      'Financial Earnings',
+      ...(settings.incomeSources || []),
+      ...DEFAULT_INCOME_SOURCES,
     ];
     const seen = new Set<string>();
     const out: string[] = [];
@@ -389,16 +406,15 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       }
     }
     return out;
-  }, [settings.incomeCategories]);
+  }, [settings.incomeSources]);
 
+  // Credit Vault Subcategory uses Income Sources and Origins options from Settings
   const incomeSubcategoryOptions: string[] = useMemo(() => {
     const base = [
-      'Vault Interest',
-      'Cause Earnings',
-      'Principal Return',
-      'Dividend Payout',
-      ...(settings.incomeSources || []),
       ...(settings.incomeOrigins || []),
+      ...(settings.incomeSources || []),
+      ...DEFAULT_INCOME_ORIGINS,
+      ...DEFAULT_INCOME_SOURCES,
     ];
     const seen = new Set<string>();
     const out: string[] = [];
@@ -419,7 +435,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [isMultiVaultBatchOpen, setIsMultiVaultBatchOpen] = useState(false);
   const [multiVaultBatchDate, setMultiVaultBatchDate] = useState(todayStr);
   const [multiVaultBatchIncomeCat, setMultiVaultBatchIncomeCat] = useState(
-    'Investment Return'
+    'Financial Earnings'
   );
   const [multiVaultBatchDrafts, setMultiVaultBatchDrafts] = useState<
     Record<
@@ -439,7 +455,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const handleOpenMultiVaultBatch = () => {
     setMultiVaultBatchDate(todayStr);
     setMultiVaultBatchIncomeCat(
-      incomeCategoryOptions[0] || 'Investment Return'
+      incomeCategoryOptions[0] || 'Financial Earnings'
     );
     const initialDrafts: typeof multiVaultBatchDrafts = {};
     for (const s of savingsSummaries) {
@@ -461,9 +477,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
     const batchId = `vault_group_${Date.now()}`;
     const payloads: Omit<FlexibleExpense, 'id' | 'createdAt' | 'userId'>[] = [];
-    const defaultExpCat = categoryPreferences[0]?.name || 'Savings Cause';
-    const defaultExpSub = categoryPreferences[0]?.subcategories?.[0] || defaultExpCat;
-    const incomeCatLabel = multiVaultBatchIncomeCat || incomeCategoryOptions[0] || 'Investment Return';
+    const defaultExpCat = defaultDebitCategoryName;
+    const defaultExpSub = defaultDebitSubcategoryName || defaultExpCat;
+    const incomeCatLabel = multiVaultBatchIncomeCat || incomeCategoryOptions[0] || 'Financial Earnings';
 
     for (const s of savingsSummaries) {
       const draft = multiVaultBatchDrafts[s.account.id];
@@ -801,8 +817,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           prefillDebitItem.category ||
           'Cause Return'
       );
-      setCauseCategory(prefillDebitItem.category || categoryPreferences[0]?.name || '');
-      setCauseSubcategory(prefillDebitItem.subcategory || '');
+      setCauseCategory('Financial Earnings');
+      setCauseSubcategory(incomeSubcategoryOptions[0] || '');
       const itemCurr = prefillDebitItem.currency || vaultCurr;
       setCauseCurrency(itemCurr);
       const amtToShow = matchedEntry
@@ -834,10 +850,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           ? uniqueLabels[0]
           : `Group Return (${activeEntries.length} debits)`
       );
-      setCauseCategory(
-        activeEntries[0].expense.category || categoryPreferences[0]?.name || 'Savings Cause'
-      );
-      setCauseSubcategory(activeEntries[0].expense.subcategory || '');
+      setCauseCategory('Financial Earnings');
+      setCauseSubcategory(incomeSubcategoryOptions[0] || '');
       setCauseAmount(totalCommitted > 0 ? String(totalCommitted) : '');
       setCauseNotes('');
     } else {
@@ -845,8 +859,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       setSelectedDebitInstanceId('');
       setSelectedGroupDebitIds([]);
       setCauseRecipient('');
-      setCauseCategory(categoryPreferences[0]?.name || '');
-      setCauseSubcategory(categoryPreferences[0]?.subcategories?.[0] || '');
+      if (mode === 'credit') {
+        setCauseCategory('Financial Earnings');
+        setCauseSubcategory(incomeSubcategoryOptions[0] || '');
+      } else {
+        setCauseCategory(defaultDebitCategoryName);
+        setCauseSubcategory(defaultDebitSubcategoryName);
+      }
       setCauseCurrency(vaultCurr);
       setCauseAmount('');
       setCauseNotes('');
@@ -2735,9 +2754,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     setSelectedGroupDebitIds([]);
                     setHasCauseEarnings(false);
                     setCauseEarningsAmount('');
-                    const firstExpCat = categoryPreferences[0]?.name || '';
-                    setCauseCategory(firstExpCat);
-                    setCauseSubcategory(categoryPreferences[0]?.subcategories?.[0] || '');
+                    setCauseCategory(defaultDebitCategoryName);
+                    setCauseSubcategory(defaultDebitSubcategoryName);
                   }}
                   className={`rounded-md py-2 px-2.5 text-xs font-semibold transition-colors ${
                     vaultModalMode === 'debit'
@@ -2751,8 +2769,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   type="button"
                   onClick={() => {
                     setVaultModalMode('credit');
-                    setCauseCategory(incomeCategoryOptions[0] || 'Investment Return');
-                    setCauseSubcategory('Vault Interest');
+                    setCauseCategory(incomeCategoryOptions[0] || 'Financial Earnings');
+                    setCauseSubcategory(incomeSubcategoryOptions[0] || '');
                     if (activeVaultDebitEntries.length > 1) {
                       const allIds = activeVaultDebitEntries.map((i) => i.expense.id);
                       setCreditScopeMode('group');
@@ -3165,14 +3183,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {vaultModalMode === 'credit' ? 'Income Category' : 'Category'}
+                    {vaultModalMode === 'credit'
+                      ? 'Category (Income Source)'
+                      : 'Category'}
                   </label>
                   {vaultModalMode === 'credit' ? (
                     <select
                       value={
                         incomeCategoryOptions.includes(causeCategory)
                           ? causeCategory
-                          : incomeCategoryOptions[0] || 'Investment Return'
+                          : incomeCategoryOptions[0] || 'Financial Earnings'
                       }
                       onChange={(e) => setCauseCategory(e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 focus:outline-none"
@@ -3197,6 +3217,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 focus:outline-none"
                     >
                       <option value="">Select Category</option>
+                      {!categoryPreferences.some(
+                        (cat) => cat.name === defaultDebitCategoryName
+                      ) && (
+                        <option value={defaultDebitCategoryName}>
+                          {defaultDebitCategoryName}
+                        </option>
+                      )}
                       {categoryPreferences.map((cat) => (
                         <option key={cat.id} value={cat.name}>
                           {cat.name}
@@ -3208,7 +3235,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       type="text"
                       value={causeCategory}
                       onChange={(e) => setCauseCategory(e.target.value)}
-                      placeholder="Category (or set in Settings)"
+                      placeholder="Investment and Savings Plans"
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
                     />
                   )}
@@ -3217,7 +3244,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     {vaultModalMode === 'credit'
-                      ? 'Income Subcategory'
+                      ? 'Subcategory (Source / Origin)'
                       : 'Subcategory'}
                   </label>
                   {vaultModalMode === 'credit' ? (
@@ -3225,7 +3252,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       value={
                         incomeSubcategoryOptions.includes(causeSubcategory)
                           ? causeSubcategory
-                          : 'Vault Interest'
+                          : incomeSubcategoryOptions[0] || ''
                       }
                       onChange={(e) => setCauseSubcategory(e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 sm:py-2 text-xs text-slate-900 focus:outline-none"
@@ -3596,57 +3623,85 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             className="w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 p-5 sm:p-6 shrink-0">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span
-                    className="h-3 w-3 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: themeConfig.primary,
-                    }}
-                  />
-                  <h2 className="font-display text-lg font-bold text-slate-900 break-words">
-                    {isSavingsVaultAccount(selectedHistorySummary.account, settings)
-                      ? getVaultCleanName(selectedHistorySummary.account.name)
-                      : selectedHistorySummary.account.name}
-                  </h2>
-                  {isAccountVirtual(selectedHistorySummary.account, settings) ? (
-                    <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                      Virtual Account
+            {/* Modal Header with Always-Visible Top-Right Close Button on Mobile and Desktop */}
+            <div className="border-b border-slate-100 px-4 sm:px-6 pt-2.5 sm:pt-5 pb-3.5 sm:pb-5 shrink-0 bg-white space-y-3">
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="h-3 w-3 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: themeConfig.primary,
+                      }}
+                    />
+                    <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 break-words">
+                      {isSavingsVaultAccount(selectedHistorySummary.account, settings)
+                        ? getVaultCleanName(selectedHistorySummary.account.name)
+                        : selectedHistorySummary.account.name}
+                    </h2>
+                    {isAccountVirtual(selectedHistorySummary.account, settings) ? (
+                      <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        Virtual Account
+                      </span>
+                    ) : (
+                      <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        Main Account
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mt-1">
+                    <span className="break-words">
+                      {selectedHistorySummary.account.institution || 'Financial Institution'}
                     </span>
-                  ) : (
-                    <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                      Main Account
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mt-1">
-                  <span className="break-words">
-                    {selectedHistorySummary.account.institution || 'Financial Institution'}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="break-words">{selectedHistorySummary.account.type}</span>
-                  {selectedHistorySummary.account.isDefaultDeposit &&
-                    !isSavingsVaultAccount(selectedHistorySummary.account, settings) && (
+                    <span aria-hidden="true">·</span>
+                    <span className="break-words">{selectedHistorySummary.account.type}</span>
+                    {selectedHistorySummary.account.isDefaultDeposit &&
+                      !isSavingsVaultAccount(selectedHistorySummary.account, settings) && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-slate-800">Default</span>
+                        </>
+                      )}
+                    {isSavingsVaultAccount(selectedHistorySummary.account, settings) && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="font-medium text-slate-800">Default</span>
+                        <span className="font-mono font-semibold text-emerald-700">
+                          Rate:{' '}
+                          {effectivePillars.find(
+                            (p) => p.accountId === selectedHistorySummary.account.id
+                          )?.percentage ?? 0}
+                          %
+                        </span>
                       </>
                     )}
-                  {isSavingsVaultAccount(selectedHistorySummary.account, settings) && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono font-semibold text-emerald-700">
-                        Rate:{' '}
-                        {effectivePillars.find(
-                          (p) => p.accountId === selectedHistorySummary.account.id
-                        )?.percentage ?? 0}
-                        %
-                      </span>
-                    </>
-                  )}
+                  </div>
                 </div>
+
+                <button
+                  type="button"
+                  aria-label="Close"
+                  onClick={() => setHistoryModalAccountId(null)}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 min-h-[36px] min-w-[36px] px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 shrink-0"
+                >
+                  <svg
+                    className="h-4 w-4"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.25}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M6 18L18 6M6 6l12 12"
+                    />
+                  </svg>
+                  <span className="hidden sm:inline">Close</span>
+                </button>
+              </div>
+
+              <div>
 
                 {/* Virtual Account & Attached Main Account Controls */}
                 {isSavingsVaultAccount(selectedHistorySummary.account, settings) ? (
@@ -3848,13 +3903,6 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     )}
                   </>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setHistoryModalAccountId(null)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                >
-                  Close
-                </button>
               </div>
             </div>
 

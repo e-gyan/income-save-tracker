@@ -73,6 +73,9 @@ interface ExpenseDraftRow {
 interface FlexibleExpensesViewProps {
   expenses: FlexibleExpense[];
   incomes: IncomeReceipt[];
+  allExpenses?: FlexibleExpense[];
+  allIncomes?: IncomeReceipt[];
+  allTransfers?: AccountTransfer[];
   settings: UserSettings;
   accounts?: FinancialAccount[];
   transfers?: AccountTransfer[];
@@ -100,6 +103,9 @@ interface FlexibleExpensesViewProps {
 export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
   expenses,
   incomes,
+  allExpenses,
+  allIncomes,
+  allTransfers,
   settings,
   accounts = DEFAULT_FINANCIAL_ACCOUNTS,
   transfers = [],
@@ -230,17 +236,21 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
     presentationMode,
   ]);
 
+  const balanceIncomes = allIncomes ?? incomes;
+  const balanceExpenses = allExpenses ?? expenses;
+  const balanceTransfers = allTransfers ?? transfers;
+
   const { summaries } = useMemo(
     () =>
       calculateAccountSummaries(
         accounts,
-        incomes,
-        expenses,
+        balanceIncomes,
+        balanceExpenses,
         settings,
-        transfers,
+        balanceTransfers,
         fxSnapshot
       ),
-    [accounts, incomes, expenses, settings, transfers, fxSnapshot]
+    [accounts, balanceIncomes, balanceExpenses, settings, balanceTransfers, fxSnapshot]
   );
 
   const accountBalanceMap = useMemo(() => {
@@ -413,10 +423,10 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
           amount: rawAmt,
           currency: rowCurr,
           budgets,
-          expenses,
-          incomes,
+          expenses: balanceExpenses,
+          incomes: balanceIncomes,
           accounts,
-          transfers,
+          transfers: balanceTransfers,
           settings,
           fxSnapshot,
         })

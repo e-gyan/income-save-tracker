@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.23.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.24.0`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, expense budgeting and savings goal management, account-driven FX currency conversion, Google Drive spreadsheet alignment and side-by-side reconciliation, file import and ingestion, expense intelligence, biometric app security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -95,16 +95,15 @@
 
 ---
 
-## 3. GitHub File Change Summary (`v4.23.0`)
+## 3. GitHub File Change Summary (`v4.24.0`)
 
 Brief summary of changes per file for GitHub commit and release notes:
 
 | File Path | Summary of Changes for GitHub |
 | :--- | :--- |
-| `src/App.tsx` | Passed unfiltered `activeAccounts` to `DashboardView`, `IncomeLogView`, and `FlexibleExpensesView` so account dropdowns across the app are unaffected by active date filters. |
-| `src/components/DashboardView.tsx` | Added savings vault earnings and credit aggregation and displayed a brief `Accumulated · Earned` caption on the Savings Accumulated card when vault credits or earnings exist. |
-| `src/components/FlexibleExpensesView.tsx` | Added deployed, credited, and earned vault totals and displayed a brief `Deployed · Earned` caption on the Net Savings Deployed to Causes card when vault credits or earnings exist. |
-| `src/components/AccountsView.tsx` | Redesigned Savings Vault and Account History pop-ups into mobile-friendly bottom sheets with sticky headers and footers; switched Credit Vault to use Income categories and subcategories; added a Group Credit, Interest Earnings, and Debit batch modal in the Savings Vaults header powered by atomic single-batch saving. |
-| `package.json` | Bumped package Semantic Version to `4.23.0` aligned with `APP_VERSION`. |
-| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.23.0` and prepended the `v4.23.0` release log entry. |
-| `README.md` | Updated version header and `v4.23.0` per-file GitHub commit change summary using `and` consistently. |
+| `src/components/AccountsView.tsx` | Pinned an always-visible top-right Close icon button on the Account and Savings Vault display modal for mobile screens; defaulted Debit Vault category to `Investment and Savings Plans`; updated Credit Vault and Group Credit categories to use Income Sources from Settings (defaulting to `Financial Earnings`) and subcategories to Income Sources and Origins options. |
+| `src/App.tsx` | Added active budget deduplication in `handleSaveBudget` (matching by id, normalized name, or purpose/period/subcategories/account signature) and wired tracked persistence so creating or modifying a budget never creates duplicates. |
+| `src/lib/budgetCalculations.ts` | Hardened `reconcileRecurringBudgets` duplicate detection across series root id, normalized name, and subcategory signature so recurring rollovers never spawn duplicate budgets. |
+| `package.json` | Bumped package Semantic Version to `4.24.0` aligned with `APP_VERSION`. |
+| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.24.0` and prepended the `v4.24.0` release log entry. |
+| `README.md` | Updated version header and `v4.24.0` per-file GitHub commit change summary using `and` consistently. |
