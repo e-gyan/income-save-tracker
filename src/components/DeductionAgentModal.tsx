@@ -25,6 +25,10 @@ import {
   answerAppAssistantLocally,
   AppAssistantAction,
 } from '../lib/appAssistantIntelligence.ts';
+import {
+  APP_ASSISTANT_SKILL_CATALOG,
+  activateAppAssistantSkills,
+} from '../lib/appAssistantSkills.ts';
 import { ActiveTab } from './Navigation.tsx';
 
 interface ChatMessage {
@@ -33,6 +37,8 @@ interface ChatMessage {
   content: string;
   timestamp: string;
   suggestions?: AppAssistantAction[];
+  activeSkills?: string[];
+  modelLabel?: string;
   outOfContext?: boolean;
 }
 
@@ -136,7 +142,8 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
   const [isApplyingBatch, setIsApplyingBatch] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
-  const [modelTier, setModelTier] = useState<'general' | 'fast'>('general');
+  const [modelTier, setModelTier] = useState<'high' | 'general' | 'fast'>('high');
+  const [isSkillsCatalogCollapsed, setIsSkillsCatalogCollapsed] = useState(true);
   const [chatInput, setChatInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [aiFollowUpPrompts, setAiFollowUpPrompts] = useState<string[]>([]);
@@ -362,6 +369,8 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
       transfers,
       intel,
     });
+    const skillActivation = activateAppAssistantSkills(text, intel, queryMatches);
+    const localActivatedSkillTitles = skillActivation.activatedSkills.map((s) => s.title);
 
     try {
       const res = await fetch('/api/ai/app-assistant', {
@@ -376,6 +385,10 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
           assistantContext: {
             ...intel.aiContext,
             queryMatches,
+            skillContext: {
+              catalog: skillActivation.catalog,
+              activatedSkills: skillActivation.activatedSkills,
+            },
           },
         }),
       });
@@ -476,6 +489,22 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
           : [];
 
         const isOutOfContext = Boolean(data.outOfContext);
+        const resolvedModelLabel =
+          data.modelUsed === 'gemini-4-carbon'
+            ? 'Gemini 4 Carbon'
+            : data.modelUsed === 'gemini-4-neon'
+              ? 'Gemini 4 Neon'
+              : data.modelUsed === 'gemini-4-hydrogen'
+                ? 'Gemini 4 Hydrogen'
+                : activeModelLabel;
+        const resolvedSkills: string[] = isOutOfContext
+          ? []
+          : Array.isArray(data.activeSkills) && data.activeSkills.length > 0
+            ? data.activeSkills
+                .map((s: string) => String(s).replace(/\s*&\s*/g, ' and ').trim())
+                .filter(Boolean)
+                .slice(0, 3)
+            : localActivatedSkillTitles;
         if (
           !isOutOfContext &&
           Array.isArray(data.followUpPrompts) &&
@@ -500,6 +529,8 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
               minute: '2-digit',
             }),
             suggestions: isOutOfContext ? [] : mappedSuggestions,
+            activeSkills: resolvedSkills,
+            modelLabel: resolvedModelLabel,
             outOfContext: isOutOfContext,
           },
         ]);
@@ -528,6 +559,8 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
               minute: '2-digit',
             }),
             suggestions: local.outOfContext ? [] : local.suggestions,
+            activeSkills: local.outOfContext ? [] : localActivatedSkillTitles,
+            modelLabel: 'Local Skill Engine',
             outOfContext: Boolean(local.outOfContext),
           },
         ]);
@@ -557,6 +590,8 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
             minute: '2-digit',
           }),
           suggestions: local.outOfContext ? [] : local.suggestions,
+          activeSkills: local.outOfContext ? [] : localActivatedSkillTitles,
+          modelLabel: 'Local Skill Engine',
           outOfContext: Boolean(local.outOfContext),
         },
       ]);
@@ -580,7 +615,11 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
   };
 
   const activeModelLabel =
-    modelTier === 'fast' ? 'Gemini 4 Hydrogen' : 'Gemini 4 Neon';
+    modelTier === 'high'
+      ? 'Gemini 4 Carbon'
+      : modelTier === 'fast'
+        ? 'Gemini 4 Hydrogen'
+        : 'Gemini 4 Neon';
 
   const quickPrompts =
     aiFollowUpPrompts.length > 0 ? aiFollowUpPrompts : intel.dynamicQuickPrompts;
@@ -604,8 +643,7 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
               </h2>
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              {activeModelLabel} · {intel.currentQuarter} · {accounts.length} accounts ·{' '}
-              {intel.totals.activeBudgetsCount} budgets
+              {activeModelLabel} · {APP_ASSISTANT_SKILL_CATALOG.length} skills · {intel.currentQuarter} · {accounts.length} accounts
             </p>
           </div>
 
@@ -613,19 +651,19 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
             <div className="flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
               <button
                 type="button"
-                title="Gemini 4 Hydrogen"
-                onClick={() => setModelTier('fast')}
+                title="Gemini 4 Carbon (High Reasoning)"
+                onClick={() => setModelTier('high')}
                 className={`rounded-md px-2 py-1 font-medium transition-colors ${
-                  modelTier === 'fast'
+                  modelTier === 'high'
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Fast
+                High
               </button>
               <button
                 type="button"
-                title="Gemini 4 Neon"
+                title="Gemini 4 Neon (Standard)"
                 onClick={() => setModelTier('general')}
                 className={`rounded-md px-2 py-1 font-medium transition-colors ${
                   modelTier === 'general'
@@ -634,6 +672,18 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
                 }`}
               >
                 Standard
+              </button>
+              <button
+                type="button"
+                title="Gemini 4 Hydrogen (Fast)"
+                onClick={() => setModelTier('fast')}
+                className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                  modelTier === 'fast'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Fast
               </button>
             </div>
 
@@ -750,6 +800,18 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
                         Outside App Context
                       </div>
                     )}
+                    {!msg.outOfContext && msg.activeSkills && msg.activeSkills.length > 0 && (
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1">
+                        {msg.activeSkills.map((skillTitle) => (
+                          <span
+                            key={skillTitle}
+                            className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                          >
+                            Skill: {skillTitle}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <p className="whitespace-pre-wrap break-words">{msg.content}</p>
 
                     {msg.suggestions && msg.suggestions.length > 0 && (
@@ -791,7 +853,12 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
                     )}
                   </div>
                   <span className="mt-1 text-[10px] text-slate-400 px-1">
-                    {msg.role === 'user' ? 'You' : 'App Assistant'} · {msg.timestamp}
+                    {msg.role === 'user'
+                      ? 'You'
+                      : msg.modelLabel
+                        ? `App Assistant (${msg.modelLabel})`
+                        : 'App Assistant'}{' '}
+                    · {msg.timestamp}
                   </span>
                 </div>
               ))}
@@ -848,6 +915,62 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
         {/* TAB 2: PROACTIVE DATABASE INSIGHTS AND OCCURRENCES */}
         {assistantView === 'insights' && (
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+            {/* Progressive On-Demand Skills Registry */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <button
+                type="button"
+                onClick={() => setIsSkillsCatalogCollapsed((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-2 text-left"
+              >
+                <div>
+                  <div className="text-xs font-semibold text-slate-900">
+                    Progressive Assistant Skills ({APP_ASSISTANT_SKILL_CATALOG.length})
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Loaded on demand by {activeModelLabel} based on your question
+                  </div>
+                </div>
+                <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                  {isSkillsCatalogCollapsed ? 'Show' : 'Hide'}
+                </span>
+              </button>
+              {!isSkillsCatalogCollapsed && (
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {APP_ASSISTANT_SKILL_CATALOG.map((skill) => (
+                    <button
+                      key={skill.id}
+                      type="button"
+                      onClick={() => {
+                        const starterPrompt =
+                          skill.id === 'fx-and-multicurrency-advisor'
+                            ? 'Review my FX settings and foreign currency accounts'
+                            : skill.id === 'affordability-and-budget-guard'
+                              ? 'Check my budget limits and remaining headroom'
+                              : skill.id === 'savings-vaults-and-earnings'
+                                ? 'Review my savings vaults and earnings'
+                                : skill.id === 'spending-and-recurring-optimizer'
+                                  ? 'Analyze my top spending and recurring patterns'
+                                  : skill.id === 'record-and-deduction-automation'
+                                    ? 'Review my defined deductions and income patterns'
+                                    : skill.id === 'app-navigation-and-workflows'
+                                      ? 'Guide me to the key reports and settings'
+                                      : 'Audit my cash flow and operating runway';
+                        handleSendMessage(starterPrompt);
+                      }}
+                      className="rounded-lg border border-slate-200 bg-white p-2.5 text-left hover:border-slate-400 transition-colors"
+                    >
+                      <div className="text-[11px] font-semibold text-slate-900">
+                        {skill.title}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                        {skill.description}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {intel.insights.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
                 Record income, expenses, or budgets to surface live insights and occurrences here.

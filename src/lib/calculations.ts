@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.27.0';
+export const APP_VERSION = '4.28.0';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.28.0',
+    date: '2026-12-11',
+    summary:
+      'Upgraded the App Assistant to High reasoning mode (Gemini 4 Carbon) by default alongside Standard (Gemini 4 Neon) and Fast (Gemini 4 Hydrogen) options, and implemented a 7-skill progressive on-demand skill architecture (Cash Flow and Runway Audit, Affordability and Budget Guard, FX and Multi-Currency Advisor, Savings Vaults and Earnings, Spending and Recurring Optimizer, Record and Deduction Automation, and App Navigation and Workflows) with live skill badges and strict out-of-context blocking.',
+  },
   {
     version: '4.27.0',
     date: '2026-12-11',

@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.27.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.28.0`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, expense budgeting and savings goal management, account-driven FX currency conversion, Google Drive spreadsheet alignment and side-by-side reconciliation, file import and ingestion, expense intelligence, biometric app security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -12,9 +12,9 @@
 - **Redesigned Collapsible Analytics Suite (`AnalyticsView.tsx`)**:
   - Keeps all 14 analytical modules collapsed by default while displaying live executive KPI preview badges on collapsed headers, an **Expand All / Collapse All** control, and a one-tap Quick-Jump Module Bar.
   - Adds dedicated **Budgets and Goals Performance**, **Multi-Currency and FX Exposure**, and **Recurring Occurrences and Patterns** sections alongside Financial Summary, Key Metrics, Allocation Pie, Accounts, MoM Trends, Categories, Recipients, Vaults, Income Sources, Timeline, and Transactions.
-- **Natural-Language App Assistant with Out-of-Context Guard (`appAssistantIntelligence.ts`, `DeductionAgentModal.tsx`, `server.ts`)**:
-  - Evaluates plain-language questions (affordability checks, spending optimization, runway, FX setup, and step-by-step in-app guidance) using live database records, 6-month trends, and Gemini 4 models (`gemini-4-neon` and `gemini-4-hydrogen`) with full local fallback.
-  - Detects and clearly informs the user when a prompt is outside the context of Save N Know and its financial records.
+- **High-Reasoning App Assistant with Progressive On-Demand Skills (`appAssistantSkills.ts`, `appAssistantIntelligence.ts`, `DeductionAgentModal.tsx`, `server.ts`)**:
+  - Defaults to the highest-tier **Gemini 4 Carbon** (`High`) reasoning model with **Standard** (`Gemini 4 Neon`) and **Fast** (`Gemini 4 Hydrogen`) options plus graceful fallback.
+  - Uses progressive disclosure across 7 built-in skills (Cash Flow and Runway Audit, Affordability and Budget Guard, FX and Multi-Currency Advisor, Savings Vaults and Earnings, Spending and Recurring Optimizer, Record and Deduction Automation, and App Navigation and Workflows), activating only the 1 to 2 relevant skill playbooks and grounded metrics per question while displaying active skill badges and blocking out-of-context requests.
 - **Enterprise Security and PII Protection (`piiRedaction.ts`, `server.ts`, `firestoreService.ts`, `firestore.rules`, `App.tsx`)**:
   - Verifies Firebase ID tokens via Google public x509 certificates on cloud snapshot routes, enforces HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS), applies sliding-window rate limits, and logs only sanitized zero-PII errors.
   - Redacts emails, phone numbers, card numbers, IBANs, tokens, and national IDs before outbound Gemini API calls, masks stored bank account numbers to their last 4 digits, enforces strict `hasOnly` field allowlists and `createdAt` immutability in Firestore Security Rules, and wipes cached financial data from browser storage on sign-out.
@@ -73,6 +73,7 @@
 │   │   ├── colorThemes.ts              # 11 color palettes, blended light canvas tints, and schedule helper
 │   │   ├── deductionIntelligence.ts    # Full-vault debit planning, expense learning, and deduction rule suggestions
 │   │   ├── appAssistantIntelligence.ts # Live database snapshot, occurrence detection, proactive insights, and local App Assistant engine
+│   │   ├── appAssistantSkills.ts       # 7-skill progressive on-demand skill registry and grounded metric builder for Gemini 4 Carbon
 │   │   ├── piiRedaction.ts             # Pre-AI PII scrubber, sensitive key stripper, and last-4 bank account number masker
 │   │   ├── budgetCalculations.ts       # Multi-purpose Budgets and Goals evaluation, FX conversion rates, and recurring period creation
 │   │   ├── categoryIcons.ts            # Categorized Lucide icon registry, semantic suggestions, and global card icon sync
@@ -108,27 +109,15 @@
 
 ---
 
-## 3. GitHub File Change Summary (`v4.27.0`)
+## 3. GitHub File Change Summary (`v4.28.0`)
 
 Brief summary of changes per file for GitHub commit and release notes:
 
 | File Path | Summary of Changes for GitHub |
 | :--- | :--- |
-| `src/types/finance.ts` | Added `FxRateSource` (`'market' \| 'bog'`) type and optional `fxRateSource` field on `UserSettings`. |
-| `src/lib/firestoreService.ts` | Hydrated and persisted `fxRateSource` in `fetchUserSettings` and `saveUserSettings`. |
-| `firestore.rules` | Updated `isValidUserSettings` allowlist and enum validation to permit optional `fxRateSource` (`'market'` or `'bog'`). |
-| `src/lib/currencyService.ts` | Added Bank of Ghana and Live Market provider support, `getFxSourceLabel`, provider-scoped FX caching, and `convertWithManualOrAutoRate`. |
-| `src/components/FxRateSelector.tsx` | Created reusable bidirectional FX conversion control allowing users to choose automatic Bank of Ghana / Live Market rates or enter a custom dealing rate. |
-| `src/components/SettingsView.tsx` | Added **Automatic FX Rate Source** selector (`Live Market` vs `Bank of Ghana`) in the Currency section. |
-| `src/components/AccountsView.tsx` | Wired `FxRateSelector` and `settings.fxRateSource` across Create Account, Edit Account, Transfer Funds (foreign to base and base to foreign), and Savings Vault Debit/Credit flows. |
-| `src/components/IncomeLogView.tsx` | Wired `FxRateSelector` and `settings.fxRateSource` into Record Income and Edit Income when income currency differs from base currency. |
-| `src/components/FlexibleExpensesView.tsx` | Added per-row `rateMode` and `customRate` support with `FxRateSelector` and `settings.fxRateSource` in batch expense recording. |
-| `src/components/FloatingQuickActions.tsx` | Wired `FxRateSelector` and `settings.fxRateSource` across Quick Transfer, Quick Income, and Quick Expense modals. |
-| `src/components/DashboardView.tsx` | Passed `settings.fxRateSource` to FX rate hydration so overview totals match the selected provider. |
-| `src/components/AnalyticsView.tsx` | Redesigned Analytics with a Quick-Jump Module Bar, Expand All / Collapse All toggle, live collapsed KPI badges, FX provider badge, `and` copy cleanup, and 3 new collapsible modules (Budgets and Goals Performance, Multi-Currency FX Exposure, and Recurring Patterns). |
-| `src/lib/appAssistantIntelligence.ts` | Enriched AI context with 6-month trends, FX settings, vault earnings, and workflow guide; added `isOutOfAppContextQuery` guard and natural-language affordability, FX, and optimization reasoning. |
-| `src/components/DeductionAgentModal.tsx` | Added `outOfContext` visual indicator and handling so out-of-scope prompts do not inject unrelated actions, and updated natural-language composer prompt. |
-| `server.ts` | Extended `GET /api/fx/rates` with `?source=market\|bog` (Bank of Ghana interbank reference support) and upgraded `POST /api/ai/app-assistant` prompt and schema with critical reasoning and strict `outOfContext` detection. |
-| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.27.0` and prepended the `v4.27.0` release log entry. |
-| `package.json` | Bumped package Semantic Version to `4.27.0` aligned with `APP_VERSION`. |
-| `README.md` | Updated architecture tree, capabilities, version header, and `v4.27.0` per-file GitHub commit change summary using `and` consistently. |
+| `src/lib/appAssistantSkills.ts` | Created the 7-skill progressive on-demand skill registry (`APP_ASSISTANT_SKILL_CATALOG` and `activateAppAssistantSkills`) with targeted step-by-step playbooks and live grounded metrics for each Save N Know financial domain. |
+| `server.ts` | Upgraded `POST /api/ai/app-assistant` to default to `gemini-4-carbon` (`high` tier) with automatic fallback to `gemini-4-neon`, progressive skill catalog and activated playbook injection, and `activeSkills` structured schema output. |
+| `src/components/DeductionAgentModal.tsx` | Defaulted App Assistant to **High** (`Gemini 4 Carbon`) with **High / Standard / Fast** toggle, progressive skill activation on every prompt, active skill pills and model footer on replies, and a collapsible 7-skill launcher in Insights. |
+| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.28.0` and prepended the `v4.28.0` release log entry. |
+| `package.json` | Bumped package Semantic Version to `4.28.0` aligned with `APP_VERSION`. |
+| `README.md` | Updated version header, capabilities, architecture tree (`appAssistantSkills.ts`), and `v4.28.0` per-file GitHub commit change summary using `and` consistently. |

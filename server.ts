@@ -662,28 +662,70 @@ ${JSON.stringify(safeContext, null, 2)}
 app.post('/api/ai/app-assistant', async (req: Request, res: Response) => {
   try {
     const ai = getAiClient();
-    const { messages = [], modelTier = 'general', assistantContext = {} } = req.body;
+    const { messages = [], modelTier = 'high', assistantContext = {} } = req.body;
     const safeMessages = redactPiiDeep(messages);
     const safeAssistantContext = redactPiiDeep(assistantContext);
 
-    const selectedModel =
-      modelTier === 'fast' ? 'gemini-4-hydrogen' : 'gemini-4-neon';
+    const primaryModel =
+      modelTier === 'fast'
+        ? 'gemini-4-hydrogen'
+        : modelTier === 'general'
+          ? 'gemini-4-neon'
+          : 'gemini-4-carbon';
+
+    const skillCatalog = Array.isArray((safeAssistantContext as any)?.skillContext?.catalog)
+      ? (safeAssistantContext as any).skillContext.catalog
+      : [];
+    const activatedSkills = Array.isArray(
+      (safeAssistantContext as any)?.skillContext?.activatedSkills
+    )
+      ? (safeAssistantContext as any).skillContext.activatedSkills
+      : [];
+
+    const skillCatalogBlock =
+      skillCatalog.length > 0
+        ? `Available Progressive Skills (lightweight catalog):\n${skillCatalog
+            .map((s: any) => `- ${s.title} (${s.id}): ${s.description}`)
+            .join('\n')}`
+        : '';
+
+    const activatedSkillPlaybooksBlock =
+      activatedSkills.length > 0
+        ? `Activated Skills Loaded On Demand For This Request:\n${activatedSkills
+            .map(
+              (s: any) =>
+                `### Skill: ${s.title}\n${s.instructions}\nGrounded Skill Metrics:\n${JSON.stringify(
+                  s.groundedMetrics || {},
+                  null,
+                  2
+                )}`
+            )
+            .join('\n\n')}`
+        : 'Activated Skills Loaded On Demand: None (check if request is outside Save N Know context).';
+
+    const coreContextWithoutDuplicatedSkills = { ...(safeAssistantContext as any) };
+    delete coreContextWithoutDuplicatedSkills.skillContext;
 
     const systemInstruction = `
-You are the App Assistant and primary agent for Save N Know.
-Your job is to critically and intelligently answer the user's natural-language requests using their live app database, query-matched records, monthlyTrend, account balances, budgets and goals, recurring transaction occurrences, FX settings, defined deductions, and appWorkflowGuide.
+You are the App Assistant and primary agent for Save N Know, operating with progressive on-demand skills.
+Your job is to critically and intelligently answer the user's natural-language requests by following the progressively activated skill playbooks below, grounded strictly in their live app database, query-matched records, monthlyTrend, account balances, budgets and goals, recurring transaction occurrences, FX settings, defined deductions, and appWorkflowGuide.
 Rules:
-1. Answer what the user specifically asked first, grounded strictly in the live database snapshot and queryMatches below. If they ask an analytical question (such as affordability, spending comparisons, savings optimization, runway, or trends), reason clearly from the real numbers. If an exact insight requires opening a specific screen, explain the exact path and attach a "navigate" suggestion. Never invent numbers.
-2. STRICT OUT-OF-CONTEXT GUARD: If the user asks about anything outside Save N Know, personal finance, or their app data (for example weather, sports, trivia, recipes, politics, general coding, jokes, or unrelated topics), set "outOfContext" to true, politely inform the user that the request is outside the context of Save N Know and its financial records, briefly note what you can assist with, and return empty arrays for "suggestions" and "followUpPrompts".
+1. Follow the activated skill procedures below step by step. Answer what the user specifically asked first, grounded strictly in the live database snapshot, grounded skill metrics, and queryMatches. If they ask an analytical question (affordability, spending comparisons, savings optimization, runway, FX, or trends), reason clearly from the real numbers. If an exact insight requires opening a specific screen, explain the exact path and attach a "navigate" suggestion. Never invent numbers.
+2. STRICT OUT-OF-CONTEXT GUARD: If the user asks about anything outside Save N Know, personal finance, or their app data (for example weather, sports, trivia, recipes, politics, general coding, jokes, or unrelated topics), set "outOfContext" to true, politely inform the user that the request is outside the context of Save N Know and its financial records, briefly note what you can assist with, and return empty arrays for "suggestions", "followUpPrompts", and "activeSkills".
 3. Keep every response simple, clear, brief, and minimalist in a professional tone.
 4. Never use emojis or the "&" character (always write "and").
 5. Format all dates as dd/mm/yyyy and figures clearly with currency.
-6. Adapt your actionable "suggestions" and "followUpPrompts" in real time to the user's exact query and live database state (alerts, occurrences, balances, and active screen).
-7. Valid suggestion kinds: "navigate", "record_expense", "record_income", "apply_deduction_rule".
-8. Valid targetTab values for "navigate": "dashboard", "income_log", "flexible_expenses", "accounts", "budgets", "analytics", "settings".
+6. Adapt your actionable "suggestions" and "followUpPrompts" in real time to the user's exact query and live database state.
+7. List the exact titles of the skills you applied in "activeSkills" (empty array if outOfContext is true).
+8. Valid suggestion kinds: "navigate", "record_expense", "record_income", "apply_deduction_rule".
+9. Valid targetTab values for "navigate": "dashboard", "income_log", "flexible_expenses", "accounts", "budgets", "analytics", "settings".
+
+${skillCatalogBlock}
+
+${activatedSkillPlaybooksBlock}
 
 Live Database, Query Matches, Workflow Guide, and Occurrence Snapshot:
-${JSON.stringify(safeAssistantContext, null, 2)}
+${JSON.stringify(coreContextWithoutDuplicatedSkills, null, 2)}
 `;
 
     const formattedHistory = Array.isArray(safeMessages)
@@ -701,105 +743,133 @@ ${JSON.stringify(safeAssistantContext, null, 2)}
         ? String(safeMessages[safeMessages.length - 1]?.content || '')
         : 'Give me a concise brief of my ledger, budgets, and recent occurrences.';
 
-    const chat = ai.chats.create({
-      model: selectedModel,
-      history: formattedHistory,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            reply: {
+    const chatConfig = {
+      systemInstruction,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          reply: {
+            type: Type.STRING,
+            description:
+              'Simple, clear, brief professional answer grounded in activated skills, live database, and occurrences. Never use emojis or "&".',
+          },
+          activeSkills: {
+            type: Type.ARRAY,
+            description:
+              'Titles of the progressive Save N Know skills applied to answer this request. Return empty array if outOfContext is true.',
+            items: {
               type: Type.STRING,
-              description:
-                'Simple, clear, brief professional answer grounded in the live database and occurrences. Never use emojis or "&".',
             },
-            suggestions: {
-              type: Type.ARRAY,
-              description:
-                'Optional actionable next steps: navigate to a screen, record an expense or income, or apply a deduction rule.',
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  kind: {
-                    type: Type.STRING,
-                    description:
-                      'One of: navigate, record_expense, record_income, apply_deduction_rule',
-                  },
-                  title: {
-                    type: Type.STRING,
-                    description: 'Short action title.',
-                  },
-                  summary: {
-                    type: Type.STRING,
-                    description: 'Brief amount, category, or screen summary.',
-                  },
-                  reason: {
-                    type: Type.STRING,
-                    description: 'Short explanation grounded in database occurrences.',
-                  },
-                  actionLabel: {
-                    type: Type.STRING,
-                    description: 'Short button label such as Open Budgets or Record.',
-                  },
-                  targetTab: {
-                    type: Type.STRING,
-                    description:
-                      'For navigate: dashboard, income_log, flexible_expenses, accounts, budgets, analytics, or settings.',
-                  },
-                  name: {
-                    type: Type.STRING,
-                    description: 'Deduction name, income source, or expense recipient.',
-                  },
-                  deductionType: {
-                    type: Type.STRING,
-                    description: 'percentage or fixed',
-                  },
-                  amount: {
-                    type: Type.NUMBER,
-                    description: 'Numeric percentage rate or amount.',
-                  },
-                  routeTo: {
-                    type: Type.STRING,
-                    description: 'expense or savings_split',
-                  },
-                  expenseCategory: {
-                    type: Type.STRING,
-                    description: 'Matched expense category name.',
-                  },
-                  expenseSubcategory: {
-                    type: Type.STRING,
-                    description: 'Matched expense subcategory name.',
-                  },
+          },
+          suggestions: {
+            type: Type.ARRAY,
+            description:
+              'Optional actionable next steps: navigate to a screen, record an expense or income, or apply a deduction rule.',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                kind: {
+                  type: Type.STRING,
+                  description:
+                    'One of: navigate, record_expense, record_income, apply_deduction_rule',
+                },
+                title: {
+                  type: Type.STRING,
+                  description: 'Short action title.',
+                },
+                summary: {
+                  type: Type.STRING,
+                  description: 'Brief amount, category, or screen summary.',
+                },
+                reason: {
+                  type: Type.STRING,
+                  description: 'Short explanation grounded in database occurrences.',
+                },
+                actionLabel: {
+                  type: Type.STRING,
+                  description: 'Short button label such as Open Budgets or Record.',
+                },
+                targetTab: {
+                  type: Type.STRING,
+                  description:
+                    'For navigate: dashboard, income_log, flexible_expenses, accounts, budgets, analytics, or settings.',
+                },
+                name: {
+                  type: Type.STRING,
+                  description: 'Deduction name, income source, or expense recipient.',
+                },
+                deductionType: {
+                  type: Type.STRING,
+                  description: 'percentage or fixed',
+                },
+                amount: {
+                  type: Type.NUMBER,
+                  description: 'Numeric percentage rate or amount.',
+                },
+                routeTo: {
+                  type: Type.STRING,
+                  description: 'expense or savings_split',
+                },
+                expenseCategory: {
+                  type: Type.STRING,
+                  description: 'Matched expense category name.',
+                },
+                expenseSubcategory: {
+                  type: Type.STRING,
+                  description: 'Matched expense subcategory name.',
                 },
               },
             },
-            followUpPrompts: {
-              type: Type.ARRAY,
-              description:
-                '2 to 4 short, dynamic next-question prompts adapted to the user query and live database state. Return empty array if outOfContext is true.',
-              items: {
-                type: Type.STRING,
-              },
+          },
+          followUpPrompts: {
+            type: Type.ARRAY,
+            description:
+              '2 to 4 short, dynamic next-question prompts adapted to the user query and live database state. Return empty array if outOfContext is true.',
+            items: {
+              type: Type.STRING,
             },
-            outOfContext: {
-              type: Type.BOOLEAN,
-              description:
-                'True only when the user request is outside Save N Know and personal finance context.',
-            },
+          },
+          outOfContext: {
+            type: Type.BOOLEAN,
+            description:
+              'True only when the user request is outside Save N Know and personal finance context.',
           },
         },
       },
-    });
+    };
 
-    const response = await chat.sendMessage({
-      message: latestUserMessage,
-    });
+    let selectedModel = primaryModel;
+    let response: any;
+    try {
+      const chat = ai.chats.create({
+        model: selectedModel,
+        history: formattedHistory,
+        config: chatConfig,
+      });
+      response = await chat.sendMessage({
+        message: latestUserMessage,
+      });
+    } catch (primaryErr: any) {
+      if (selectedModel === 'gemini-4-carbon') {
+        selectedModel = 'gemini-4-neon';
+        const fallbackChat = ai.chats.create({
+          model: selectedModel,
+          history: formattedHistory,
+          config: chatConfig,
+        });
+        response = await fallbackChat.sendMessage({
+          message: latestUserMessage,
+        });
+      } else {
+        throw primaryErr;
+      }
+    }
 
     const rawText = (response.text ?? '{}').trim();
     let parsed: {
       reply?: string;
+      activeSkills?: string[];
       suggestions?: any[];
       followUpPrompts?: string[];
       outOfContext?: boolean;
@@ -807,16 +877,33 @@ ${JSON.stringify(safeAssistantContext, null, 2)}
     try {
       parsed = JSON.parse(rawText);
     } catch {
-      parsed = { reply: rawText, suggestions: [], followUpPrompts: [], outOfContext: false };
+      parsed = {
+        reply: rawText,
+        activeSkills: [],
+        suggestions: [],
+        followUpPrompts: [],
+        outOfContext: false,
+      };
     }
 
     const isOutOfContext = Boolean(parsed.outOfContext);
+    const resolvedActiveSkills = isOutOfContext
+      ? []
+      : Array.isArray(parsed.activeSkills) && parsed.activeSkills.length > 0
+        ? parsed.activeSkills
+            .filter((s) => typeof s === 'string' && s.trim())
+            .slice(0, 3)
+        : activatedSkills
+            .map((s: any) => String(s?.title || '').trim())
+            .filter(Boolean)
+            .slice(0, 2);
 
     res.json({
       success: true,
       reply:
         parsed.reply ||
         'I have reviewed your ledger and prepared next steps below.',
+      activeSkills: resolvedActiveSkills,
       suggestions:
         !isOutOfContext && Array.isArray(parsed.suggestions)
           ? parsed.suggestions
@@ -833,7 +920,7 @@ ${JSON.stringify(safeAssistantContext, null, 2)}
     res.status(500).json({
       success: false,
       error:
-        'Live AI service is unavailable. Local database intelligence remains active.',
+        'Live AI service is unavailable. Local skill intelligence remains active.',
     });
   }
 });
