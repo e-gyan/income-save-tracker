@@ -35,6 +35,7 @@ import {
   fetchMarketExchangeRates,
   getInitialFxSnapshot,
   convertCurrency2dp,
+  convertWithManualOrAutoRate,
   getExchangeRate,
   roundTo2Decimals,
   format2PointFloat,
@@ -46,6 +47,7 @@ import {
 import { getColorThemeConfig } from '../lib/colorThemes.ts';
 import { ActiveTab } from './Navigation.tsx';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal.tsx';
+import { FxRateSelector } from './FxRateSelector.tsx';
 import {
   RecordCard,
   ExpenseDetailPopupModal,
@@ -192,18 +194,26 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [isVirtual, setIsVirtual] = useState(false);
   const [attachedMainAccountId, setAttachedMainAccountId] = useState('');
   const [isSubmittingAccount, setIsSubmittingAccount] = useState(false);
+  const [createRateMode, setCreateRateMode] = useState<'auto' | 'custom'>('auto');
+  const [createCustomRate, setCreateCustomRate] = useState('');
+  const [editRateMode, setEditRateMode] = useState<'auto' | 'custom'>('auto');
+  const [editCustomRate, setEditCustomRate] = useState('');
+  const [transferRateMode, setTransferRateMode] = useState<'auto' | 'custom'>('auto');
+  const [transferCustomRate, setTransferCustomRate] = useState('');
+  const [causeRateMode, setCauseRateMode] = useState<'auto' | 'custom'>('auto');
+  const [causeCustomRate, setCauseCustomRate] = useState('');
 
-  // Real-time Market Exchange Rates state
+  // Real-time Exchange Rates state (Live Market or Bank of Ghana)
   const [fxSnapshot, setFxSnapshot] = useState<MarketFxSnapshot>(() =>
-    getInitialFxSnapshot(currency)
+    getInitialFxSnapshot(currency, settings.fxRateSource)
   );
 
   useEffect(() => {
     setAccountCurrency(currency || 'GHS');
-    fetchMarketExchangeRates(currency).then((snap) => {
+    fetchMarketExchangeRates(currency, settings.fxRateSource).then((snap) => {
       setFxSnapshot(snap);
     });
-  }, [currency]);
+  }, [currency, settings.fxRateSource]);
 
   // Pop-Up Account History Modal State
   const [historyModalAccountId, setHistoryModalAccountId] = useState<string | null>(
@@ -931,11 +941,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       const subLabel = causeSubcategory.trim() || catLabel;
 
       if (vaultModalMode === 'debit') {
-        const { convertedAmount, exchangeRate2dp } = convertCurrency2dp(
+        const { convertedAmount, exchangeRate2dp } = convertWithManualOrAutoRate(
           rawPrincipalAmt,
           selectedCurr,
           currency,
-          fxSnapshot
+          fxSnapshot,
+          causeRateMode,
+          causeCustomRate
         );
         await onAddExpenses([
           {
@@ -983,11 +995,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             if (allocAmt <= 0) continue;
             remainingToAllocate = roundTo2Decimals(remainingToAllocate - allocAmt);
 
-            const conv = convertCurrency2dp(
+            const conv = convertWithManualOrAutoRate(
               allocAmt,
               selectedCurr,
               currency,
-              fxSnapshot
+              fxSnapshot,
+              causeRateMode,
+              causeCustomRate
             );
             const itemCat = item.expense.category || catLabel;
             const itemSub = item.expense.subcategory || subLabel || itemCat;
@@ -1013,11 +1027,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
           // If user entered principal above committed sum, record surplus cleanly on vault
           if (remainingToAllocate > 0.01) {
-            const conv = convertCurrency2dp(
+            const conv = convertWithManualOrAutoRate(
               remainingToAllocate,
               selectedCurr,
               currency,
-              fxSnapshot
+              fxSnapshot,
+              causeRateMode,
+              causeCustomRate
             );
             creditRecords.push({
               batchId: creditBatchId,
@@ -1036,11 +1052,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             });
           }
         } else {
-          const conv = convertCurrency2dp(
+          const conv = convertWithManualOrAutoRate(
             rawPrincipalAmt,
             selectedCurr,
             currency,
-            fxSnapshot
+            fxSnapshot,
+            causeRateMode,
+            causeCustomRate
           );
           creditRecords.push({
             batchId: creditBatchId,
@@ -1061,11 +1079,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       }
 
       if (rawEarningsAmt > 0) {
-        const earnConv = convertCurrency2dp(
+        const earnConv = convertWithManualOrAutoRate(
           rawEarningsAmt,
           selectedCurr,
           currency,
-          fxSnapshot
+          fxSnapshot,
+          causeRateMode,
+          causeCustomRate
         );
         creditRecords.push({
           batchId: creditBatchId,
@@ -1308,11 +1328,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       const selectedCurr = (accountCurrency || currency).toUpperCase();
       const rawBal = roundTo2Decimals(parseFloat(initialBalance) || 0);
-      const { convertedAmount, exchangeRate2dp } = convertCurrency2dp(
+      const { convertedAmount, exchangeRate2dp } = convertWithManualOrAutoRate(
         rawBal,
         selectedCurr,
         currency,
-        fxSnapshot
+        fxSnapshot,
+        createRateMode,
+        createCustomRate
       );
 
       await onAddAccount({
@@ -1373,6 +1395,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             fxSnapshot
           );
     setEditInitialBalanceStr(String(roundTo2Decimals(initValToShow)));
+    setEditRateMode('auto');
+    setEditCustomRate(
+      acc.exchangeRate && acc.exchangeRate > 0 ? String(acc.exchangeRate) : ''
+    );
     setIsAddingEditType(false);
     setNewEditTypeInput('');
   };
@@ -1402,11 +1428,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       const selectedCurr = (editAccountCurrency || currency).toUpperCase();
       const rawBal = roundTo2Decimals(parseFloat(editInitialBalanceStr) || 0);
-      const { convertedAmount, exchangeRate2dp } = convertCurrency2dp(
+      const { convertedAmount, exchangeRate2dp } = convertWithManualOrAutoRate(
         rawBal,
         selectedCurr,
         currency,
-        fxSnapshot
+        fxSnapshot,
+        editRateMode,
+        editCustomRate
       );
 
       await onUpdateAccount({
@@ -1660,8 +1688,25 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       const destAcc = accounts.find((a) => a.id === destId);
       const sourceCurr = getAccountCurrency(sourceAcc, currency);
       const destCurr = getAccountCurrency(destAcc, currency);
-      const destConv = convertCurrency2dp(rawAmt, sourceCurr, destCurr, fxSnapshot);
-      const baseConv = convertCurrency2dp(rawAmt, sourceCurr, currency, fxSnapshot);
+      const destConv = convertWithManualOrAutoRate(
+        rawAmt,
+        sourceCurr,
+        destCurr,
+        fxSnapshot,
+        transferRateMode,
+        transferCustomRate
+      );
+      const baseConv =
+        destCurr === currency
+          ? destConv
+          : convertWithManualOrAutoRate(
+              rawAmt,
+              sourceCurr,
+              currency,
+              fxSnapshot,
+              sourceCurr === destCurr ? transferRateMode : 'auto',
+              sourceCurr === destCurr ? transferCustomRate : undefined
+            );
 
       await onAddTransfer({
         date: transferDate,
@@ -1755,8 +1800,25 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               selectedTransferVaultShares.reduce((s, x) => s + x.sourceAmount, 0)
             )
           : rawTransferVal;
-        const destConv = convertCurrency2dp(rawTransferVal, sourceCurr, destCurr, fxSnapshot);
-        const baseConv = convertCurrency2dp(rawTransferVal, sourceCurr, currency, fxSnapshot);
+        const destConv = convertWithManualOrAutoRate(
+          rawTransferVal,
+          sourceCurr,
+          destCurr,
+          fxSnapshot,
+          transferRateMode,
+          transferCustomRate
+        );
+        const baseConv =
+          destCurr === currency
+            ? destConv
+            : convertWithManualOrAutoRate(
+                rawTransferVal,
+                sourceCurr,
+                currency,
+                fxSnapshot,
+                sourceCurr === destCurr ? transferRateMode : 'auto',
+                sourceCurr === destCurr ? transferCustomRate : undefined
+              );
         const currentSourceBal = sourceSummary
           ? sourceSummary.nativeCurrentCashBalance ?? sourceSummary.currentCashBalance
           : 0;
@@ -2201,17 +2263,33 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </div>
             )}
 
-            {!transferToSavingsVaults && (sourceCurr !== destCurr || sourceCurr !== currency) && rawTransferVal > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                <span className="text-slate-600 font-mono tabular-nums">
-                  Auto Conversion: 1 {sourceCurr} = {format2PointFloat(destConv.exchangeRate2dp)} {destCurr}
-                </span>
-                <span className="font-mono font-semibold text-emerald-700 tabular-nums">
-                  {destAcc?.name || 'To Account'} receives {formatAmount(destConv.convertedAmount, destCurr)}
-                  {destCurr !== currency && sourceCurr !== currency
-                    ? ` (${formatAmount(baseConv.convertedAmount, currency)})`
-                    : ''}
-                </span>
+            {!transferToSavingsVaults && (sourceCurr !== destCurr || sourceCurr !== currency) && (
+              <div className="space-y-2">
+                <FxRateSelector
+                  fromCurrency={sourceCurr}
+                  toCurrency={sourceCurr !== destCurr ? destCurr : currency}
+                  amount={rawTransferVal}
+                  fxSnapshot={fxSnapshot}
+                  fxRateSource={settings.fxRateSource}
+                  rateMode={transferRateMode}
+                  customRate={transferCustomRate}
+                  onRateModeChange={setTransferRateMode}
+                  onCustomRateChange={setTransferCustomRate}
+                  compact
+                />
+                {rawTransferVal > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                    <span className="text-slate-600 font-mono tabular-nums">
+                      Applied Rate: 1 {sourceCurr} = {format2PointFloat(destConv.exchangeRate2dp)} {destCurr}
+                    </span>
+                    <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                      {destAcc?.name || 'To Account'} receives {formatAmount(destConv.convertedAmount, destCurr)}
+                      {destCurr !== currency && sourceCurr !== currency
+                        ? ` (${formatAmount(baseConv.convertedAmount, currency)})`
+                        : ''}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -2399,38 +2477,18 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
 
                 {accountCurrency !== currency && (
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-1 text-xs">
-                    <div className="flex items-center justify-between gap-2 text-slate-600">
-                      <span>
-                        Auto Rate (1 {accountCurrency} → {currency})
-                      </span>
-                      <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                        {format2PointFloat(
-                          getExchangeRate(accountCurrency, currency, fxSnapshot).rate2dp
-                        )}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-200/70 pt-1">
-                      <span>Converted ({currency})</span>
-                      <span
-                        className={`font-mono font-semibold tabular-nums ${
-                          (parseFloat(initialBalance) || 0) < 0
-                            ? 'text-rose-600'
-                            : 'text-emerald-700'
-                        }`}
-                      >
-                        {formatAmount(
-                          convertCurrency2dp(
-                            parseFloat(initialBalance) || 0,
-                            accountCurrency,
-                            currency,
-                            fxSnapshot
-                          ).convertedAmount,
-                          currency
-                        )}
-                      </span>
-                    </div>
-                  </div>
+                  <FxRateSelector
+                    fromCurrency={accountCurrency}
+                    toCurrency={currency}
+                    amount={parseFloat(initialBalance) || 0}
+                    fxSnapshot={fxSnapshot}
+                    fxRateSource={settings.fxRateSource}
+                    rateMode={createRateMode}
+                    customRate={createCustomRate}
+                    onRateModeChange={setCreateRateMode}
+                    onCustomRateChange={setCreateCustomRate}
+                    compact
+                  />
                 )}
               </div>
 
@@ -3162,20 +3220,54 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       ? Math.max(0, parseFloat(causeEarningsAmount) || 0)
                       : 0)
                 );
-                if (rawCauseAmt <= 0 || (causeCurrency === vaultNativeCurr && causeCurrency === currency)) {
+                if (causeCurrency === vaultNativeCurr && causeCurrency === currency) {
                   return null;
                 }
-                const vaultConv = convertCurrency2dp(rawCauseAmt, causeCurrency, vaultNativeCurr, fxSnapshot);
-                const baseConv = convertCurrency2dp(rawCauseAmt, causeCurrency, currency, fxSnapshot);
+                const targetFxCurr = causeCurrency !== currency ? currency : vaultNativeCurr;
+                const baseConv = convertWithManualOrAutoRate(
+                  rawCauseAmt,
+                  causeCurrency,
+                  currency,
+                  fxSnapshot,
+                  causeRateMode,
+                  causeCustomRate
+                );
+                const vaultConv =
+                  vaultNativeCurr === currency
+                    ? baseConv
+                    : convertWithManualOrAutoRate(
+                        rawCauseAmt,
+                        causeCurrency,
+                        vaultNativeCurr,
+                        fxSnapshot,
+                        targetFxCurr === vaultNativeCurr ? causeRateMode : 'auto',
+                        targetFxCurr === vaultNativeCurr ? causeCustomRate : undefined
+                      );
                 return (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                    <span className="text-slate-600 font-mono tabular-nums">
-                      Auto Rate: 1 {causeCurrency} = {format2PointFloat(vaultConv.exchangeRate2dp)} {vaultNativeCurr}
-                    </span>
-                    <span className={`font-mono font-semibold tabular-nums ${vaultModalMode === 'credit' ? 'text-emerald-700' : 'text-rose-600'}`}>
-                      {formatAmount(vaultConv.convertedAmount, vaultNativeCurr)}
-                      {vaultNativeCurr !== currency ? ` (${formatAmount(baseConv.convertedAmount, currency)})` : ''}
-                    </span>
+                  <div className="space-y-1.5">
+                    <FxRateSelector
+                      fromCurrency={causeCurrency}
+                      toCurrency={targetFxCurr}
+                      amount={rawCauseAmt}
+                      fxSnapshot={fxSnapshot}
+                      fxRateSource={settings.fxRateSource}
+                      rateMode={causeRateMode}
+                      customRate={causeCustomRate}
+                      onRateModeChange={setCauseRateMode}
+                      onCustomRateChange={setCauseCustomRate}
+                      compact
+                    />
+                    {rawCauseAmt > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                        <span className="text-slate-600 font-mono tabular-nums">
+                          Applied Rate: 1 {causeCurrency} = {format2PointFloat(vaultConv.exchangeRate2dp)} {vaultNativeCurr}
+                        </span>
+                        <span className={`font-mono font-semibold tabular-nums ${vaultModalMode === 'credit' ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {formatAmount(vaultConv.convertedAmount, vaultNativeCurr)}
+                          {vaultNativeCurr !== currency ? ` (${formatAmount(baseConv.convertedAmount, currency)})` : ''}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -4517,39 +4609,18 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
 
                 {editAccountCurrency !== currency && (
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-1 text-xs">
-                    <div className="flex items-center justify-between gap-2 text-slate-600">
-                      <span>
-                        Auto Rate (1 {editAccountCurrency} → {currency})
-                      </span>
-                      <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                        {format2PointFloat(
-                          getExchangeRate(editAccountCurrency, currency, fxSnapshot)
-                            .rate2dp
-                        )}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-200/70 pt-1">
-                      <span>Converted ({currency})</span>
-                      <span
-                        className={`font-mono font-semibold tabular-nums ${
-                          (parseFloat(editInitialBalanceStr) || 0) < 0
-                            ? 'text-rose-600'
-                            : 'text-emerald-700'
-                        }`}
-                      >
-                        {formatAmount(
-                          convertCurrency2dp(
-                            parseFloat(editInitialBalanceStr) || 0,
-                            editAccountCurrency,
-                            currency,
-                            fxSnapshot
-                          ).convertedAmount,
-                          currency
-                        )}
-                      </span>
-                    </div>
-                  </div>
+                  <FxRateSelector
+                    fromCurrency={editAccountCurrency}
+                    toCurrency={currency}
+                    amount={parseFloat(editInitialBalanceStr) || 0}
+                    fxSnapshot={fxSnapshot}
+                    fxRateSource={settings.fxRateSource}
+                    rateMode={editRateMode}
+                    customRate={editCustomRate}
+                    onRateModeChange={setEditRateMode}
+                    onCustomRateChange={setEditCustomRate}
+                    compact
+                  />
                 )}
               </div>
 

@@ -77,6 +77,8 @@ export type ThemeMode = 'light' | 'dark' | 'schedule' | 'system';
 
 export type TotalsCurrencyMode = 'base' | 'original';
 
+export type FxRateSource = 'market' | 'bog';
+
 export type AppColorTheme =
   | 'emerald'
   | 'sapphire'
@@ -103,6 +105,7 @@ export interface UserSettings {
   userId: string;
   currency: string;
   totalsCurrencyMode?: TotalsCurrencyMode; // 'base' = system base currency, 'original' = each account's original currency
+  fxRateSource?: FxRateSource; // 'market' = live global market rate, 'bog' = Bank of Ghana interbank reference rate
   themeMode?: ThemeMode;
   colorTheme?: AppColorTheme;
   accountingFigureColorsEnabled?: boolean; // Overrides app theme color on figures: Positives = Emerald/Green, Negatives = Red

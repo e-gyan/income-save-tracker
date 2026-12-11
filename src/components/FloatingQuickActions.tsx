@@ -45,6 +45,7 @@ import {
   getInitialFxSnapshot,
   getExchangeRate,
   convertCurrency2dp,
+  convertWithManualOrAutoRate,
   roundTo2Decimals,
   format2PointFloat,
   getAccountCurrency,
@@ -52,6 +53,7 @@ import {
 } from '../lib/currencyService.ts';
 import { WrapSelect } from './WrapSelect.tsx';
 import { ActiveTab } from './Navigation.tsx';
+import { FxRateSelector } from './FxRateSelector.tsx';
 
 interface FloatingQuickActionsProps {
   incomes: IncomeReceipt[];
@@ -106,18 +108,24 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
   const todayStr = new Date().toISOString().split('T')[0];
 
   const [fxSnapshot, setFxSnapshot] = useState<MarketFxSnapshot>(() =>
-    getInitialFxSnapshot(currency)
+    getInitialFxSnapshot(currency, settings.fxRateSource)
   );
+  const [transferRateMode, setTransferRateMode] = useState<'auto' | 'custom'>('auto');
+  const [transferCustomRate, setTransferCustomRate] = useState('');
+  const [incRateMode, setIncRateMode] = useState<'auto' | 'custom'>('auto');
+  const [incCustomRate, setIncCustomRate] = useState('');
+  const [expRateMode, setExpRateMode] = useState<'auto' | 'custom'>('auto');
+  const [expCustomRate, setExpCustomRate] = useState('');
 
   useEffect(() => {
     let active = true;
-    fetchMarketExchangeRates(currency).then((snap) => {
+    fetchMarketExchangeRates(currency, settings.fxRateSource).then((snap) => {
       if (active) setFxSnapshot(snap);
     });
     return () => {
       active = false;
     };
-  }, [currency]);
+  }, [currency, settings.fxRateSource]);
 
   const operatingAccounts = useMemo(
     () => accounts.filter((a) => !isSavingsVaultAccount(a, settings)),
@@ -432,8 +440,25 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
       const destAcc = accounts.find((a) => a.id === effectiveDestId);
       const sourceCurr = getAccountCurrency(sourceAcc, currency);
       const destCurr = getAccountCurrency(destAcc, currency);
-      const destConv = convertCurrency2dp(rawAmt, sourceCurr, destCurr, fxSnapshot);
-      const baseConv = convertCurrency2dp(rawAmt, sourceCurr, currency, fxSnapshot);
+      const destConv = convertWithManualOrAutoRate(
+        rawAmt,
+        sourceCurr,
+        destCurr,
+        fxSnapshot,
+        transferRateMode,
+        transferCustomRate
+      );
+      const baseConv =
+        destCurr === currency
+          ? destConv
+          : convertWithManualOrAutoRate(
+              rawAmt,
+              sourceCurr,
+              currency,
+              fxSnapshot,
+              sourceCurr === destCurr ? transferRateMode : 'auto',
+              sourceCurr === destCurr ? transferCustomRate : undefined
+            );
 
       await onAddTransfer({
         userId: settings.userId,
@@ -545,13 +570,16 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
   const [isSubmittingInc, setIsSubmittingInc] = useState(false);
 
   const rawIncGross = roundTo2Decimals(parseFloat(incGross) || 0);
-  const incFxRate = getExchangeRate(incCurrency, currency, fxSnapshot).rate2dp;
-  const incConvertedToBase = convertCurrency2dp(
+  const incConv = convertWithManualOrAutoRate(
     rawIncGross,
     incCurrency,
     currency,
-    fxSnapshot
-  ).convertedAmount;
+    fxSnapshot,
+    incRateMode,
+    incCustomRate
+  );
+  const incFxRate = incConv.exchangeRate2dp;
+  const incConvertedToBase = incConv.convertedAmount;
   // Save & compute the income in the account's native currency without conversion
   const numericIncGross = rawIncGross;
   const activeIncQuarter = getQuarterFromDate(incDate);
@@ -1069,11 +1097,13 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
       const selectedCurr = (
         expCurrency || getAccountCurrency(selectedAcc, currency)
       ).toUpperCase();
-      const { convertedAmount, exchangeRate2dp } = convertCurrency2dp(
+      const { convertedAmount, exchangeRate2dp } = convertWithManualOrAutoRate(
         rawAmt,
         selectedCurr,
         currency,
-        fxSnapshot
+        fxSnapshot,
+        expRateMode,
+        expCustomRate
       );
       const toLabel = expRecipient.trim();
       const noteLabel = expNotes.trim();
@@ -1345,11 +1375,13 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
               const sourceCurr = getAccountCurrency(sourceAcc, currency);
               const destCurr = getAccountCurrency(destAcc, currency);
               const rawAmt = parseFloat(transferAmount) || 0;
-              const destConv = convertCurrency2dp(
+              const destConv = convertWithManualOrAutoRate(
                 rawAmt,
                 sourceCurr,
                 destCurr,
-                fxSnapshot
+                fxSnapshot,
+                transferRateMode,
+                transferCustomRate
               );
               return (
                 <>
@@ -1712,14 +1744,30 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
                     )}
                   </div>
 
-                  {!transferToSavingsVaults && rawAmt > 0 && (sourceCurr !== destCurr || sourceCurr !== currency) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                      <span className="font-mono text-slate-600 tabular-nums">
-                        Auto Rate: 1 {sourceCurr} = {format2PointFloat(destConv.exchangeRate2dp)} {destCurr}
-                      </span>
-                      <span className="font-mono font-semibold text-emerald-700 tabular-nums">
-                        {destAcc?.name || 'To Account'} gets {formatAmount(destConv.convertedAmount, destCurr)}
-                      </span>
+                  {!transferToSavingsVaults && (sourceCurr !== destCurr || sourceCurr !== currency) && (
+                    <div className="space-y-1.5">
+                      <FxRateSelector
+                        fromCurrency={sourceCurr}
+                        toCurrency={sourceCurr !== destCurr ? destCurr : currency}
+                        amount={rawAmt}
+                        fxSnapshot={fxSnapshot}
+                        fxRateSource={settings.fxRateSource}
+                        rateMode={transferRateMode}
+                        customRate={transferCustomRate}
+                        onRateModeChange={setTransferRateMode}
+                        onCustomRateChange={setTransferCustomRate}
+                        compact
+                      />
+                      {rawAmt > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                          <span className="font-mono text-slate-600 tabular-nums">
+                            Applied Rate: 1 {sourceCurr} = {format2PointFloat(destConv.exchangeRate2dp)} {destCurr}
+                          </span>
+                          <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                            {destAcc?.name || 'To Account'} gets {formatAmount(destConv.convertedAmount, destCurr)}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </>
@@ -2012,13 +2060,19 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none"
                   />
                   {incCurrency !== currency && (
-                    <div className="mt-1 flex items-center justify-between text-[11px] font-mono text-emerald-700 bg-emerald-50/70 border border-emerald-200/70 rounded px-2 py-0.5">
-                      <span>
-                        Saved in {incCurrency} (No Conversion)
-                      </span>
-                      <span className="font-semibold">
-                        Totals: {formatAmount(incConvertedToBase, currency)} @ {format2PointFloat(incFxRate)}
-                      </span>
+                    <div className="mt-1.5">
+                      <FxRateSelector
+                        fromCurrency={incCurrency}
+                        toCurrency={currency}
+                        amount={rawIncGross}
+                        fxSnapshot={fxSnapshot}
+                        fxRateSource={settings.fxRateSource}
+                        rateMode={incRateMode}
+                        customRate={incCustomRate}
+                        onRateModeChange={setIncRateMode}
+                        onCustomRateChange={setIncCustomRate}
+                        compact
+                      />
                     </div>
                   )}
                 </div>
@@ -2741,18 +2795,42 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
                 const selectedAcc = accounts.find((a) => a.id === expAccountId);
                 const accCurr = getAccountCurrency(selectedAcc, currency);
                 const rawExpAmt = parseFloat(expAmount) || 0;
-                if (rawExpAmt <= 0 || (expCurrency === accCurr && expCurrency === currency)) {
+                if (expCurrency === accCurr && expCurrency === currency) {
                   return null;
                 }
-                const accConv = convertCurrency2dp(rawExpAmt, expCurrency, accCurr, fxSnapshot);
+                const targetFxCurr = expCurrency !== currency ? currency : accCurr;
+                const accConv = convertWithManualOrAutoRate(
+                  rawExpAmt,
+                  expCurrency,
+                  accCurr,
+                  fxSnapshot,
+                  targetFxCurr === accCurr ? expRateMode : 'auto',
+                  targetFxCurr === accCurr ? expCustomRate : undefined
+                );
                 return (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                    <span className="font-mono text-slate-600 tabular-nums">
-                      Auto Rate: 1 {expCurrency} = {format2PointFloat(accConv.exchangeRate2dp)} {accCurr}
-                    </span>
-                    <span className="font-mono font-semibold text-rose-600 tabular-nums">
-                      Deducts {formatAmount(accConv.convertedAmount, accCurr)} from {selectedAcc?.name || 'Account'}
-                    </span>
+                  <div className="space-y-1.5">
+                    <FxRateSelector
+                      fromCurrency={expCurrency}
+                      toCurrency={targetFxCurr}
+                      amount={rawExpAmt}
+                      fxSnapshot={fxSnapshot}
+                      fxRateSource={settings.fxRateSource}
+                      rateMode={expRateMode}
+                      customRate={expCustomRate}
+                      onRateModeChange={setExpRateMode}
+                      onCustomRateChange={setExpCustomRate}
+                      compact
+                    />
+                    {rawExpAmt > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                        <span className="font-mono text-slate-600 tabular-nums">
+                          Applied Rate: 1 {expCurrency} = {format2PointFloat(accConv.exchangeRate2dp)} {accCurr}
+                        </span>
+                        <span className="font-mono font-semibold text-rose-600 tabular-nums">
+                          Deducts {formatAmount(accConv.convertedAmount, accCurr)} from {selectedAcc?.name || 'Account'}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

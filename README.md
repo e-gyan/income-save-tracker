@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.26.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.27.0`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, expense budgeting and savings goal management, account-driven FX currency conversion, Google Drive spreadsheet alignment and side-by-side reconciliation, file import and ingestion, expense intelligence, biometric app security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -6,6 +6,15 @@
 
 ## 1. Core Product Capabilities
 
+- **FX Rate Provider Selection and Per-Transaction Custom Forex Rate (`SettingsView.tsx`, `FxRateSelector.tsx`, `currencyService.ts`, `server.ts`, `AccountsView.tsx`, `IncomeLogView.tsx`, `FlexibleExpensesView.tsx`, `FloatingQuickActions.tsx`)**:
+  - Choose between **Live Market** and **Bank of Ghana** automatic FX reference rates in Settings.
+  - Whenever an account or transaction currency differs from the target or base currency (foreign to base or base to foreign), switch seamlessly between the automatic provider rate or a user-entered **Custom Rate** with live converted preview and persisted `exchangeRate`.
+- **Redesigned Collapsible Analytics Suite (`AnalyticsView.tsx`)**:
+  - Keeps all 14 analytical modules collapsed by default while displaying live executive KPI preview badges on collapsed headers, an **Expand All / Collapse All** control, and a one-tap Quick-Jump Module Bar.
+  - Adds dedicated **Budgets and Goals Performance**, **Multi-Currency and FX Exposure**, and **Recurring Occurrences and Patterns** sections alongside Financial Summary, Key Metrics, Allocation Pie, Accounts, MoM Trends, Categories, Recipients, Vaults, Income Sources, Timeline, and Transactions.
+- **Natural-Language App Assistant with Out-of-Context Guard (`appAssistantIntelligence.ts`, `DeductionAgentModal.tsx`, `server.ts`)**:
+  - Evaluates plain-language questions (affordability checks, spending optimization, runway, FX setup, and step-by-step in-app guidance) using live database records, 6-month trends, and Gemini 4 models (`gemini-4-neon` and `gemini-4-hydrogen`) with full local fallback.
+  - Detects and clearly informs the user when a prompt is outside the context of Save N Know and its financial records.
 - **Enterprise Security and PII Protection (`piiRedaction.ts`, `server.ts`, `firestoreService.ts`, `firestore.rules`, `App.tsx`)**:
   - Verifies Firebase ID tokens via Google public x509 certificates on cloud snapshot routes, enforces HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS), applies sliding-window rate limits, and logs only sanitized zero-PII errors.
   - Redacts emails, phone numbers, card numbers, IBANs, tokens, and national IDs before outbound Gemini API calls, masks stored bank account numbers to their last 4 digits, enforces strict `hasOnly` field allowlists and `createdAt` immutability in Firestore Security Rules, and wipes cached financial data from browser storage on sign-out.
@@ -66,9 +75,13 @@
 │   │   ├── appAssistantIntelligence.ts # Live database snapshot, occurrence detection, proactive insights, and local App Assistant engine
 │   │   ├── piiRedaction.ts             # Pre-AI PII scrubber, sensitive key stripper, and last-4 bank account number masker
 │   │   ├── budgetCalculations.ts       # Multi-purpose Budgets and Goals evaluation, FX conversion rates, and recurring period creation
+│   │   ├── categoryIcons.ts            # Categorized Lucide icon registry, semantic suggestions, and global card icon sync
+│   │   ├── currencyService.ts          # Live Market and Bank of Ghana FX rate sync plus custom per-transaction conversion helpers
 │   │   └── nov24Restore.ts             # Detector for 24/11/2026 Drive and File imported transactions
 │   └── components/
-│       ├── SettingsView.tsx            # Settings customization, Expense Categories and Subcategories management, File Import, Drive Alignment, and Biometric Lock
+│       ├── SettingsView.tsx            # Settings customization, FX Rate Source, Expense and Income Icon Pickers, File Import, Drive Alignment, and Biometric Lock
+│       ├── FxRateSelector.tsx          # Reusable Auto (Bank of Ghana or Live Market) vs. Custom Rate forex control
+│       ├── IconPickerModal.tsx         # Mobile-friendly categorized icon picker pop-up blended with subcategory and theme colors
 │       ├── FlexibleExpensesView.tsx    # Paginated expenses feed with O(1) lookup maps, deferred search, Custom Dates trigger, and batch recording
 │       ├── IncomeLogView.tsx           # Paginated income feed with deferred search, lazy deduction math, Custom Dates trigger, and batch queue
 │       ├── DashboardView.tsx           # Overview with unified Savings Accumulated and Allocation Flow
@@ -95,17 +108,27 @@
 
 ---
 
-## 3. GitHub File Change Summary (`v4.26.0`)
+## 3. GitHub File Change Summary (`v4.27.0`)
 
 Brief summary of changes per file for GitHub commit and release notes:
 
 | File Path | Summary of Changes for GitHub |
 | :--- | :--- |
-| `src/components/IconPickerModal.tsx` | Created mobile-friendly bottom-sheet categorized icon picker pop-up with search, sticky top-right Close icon, and color blending matched to each subcategory or theme color. |
-| `src/lib/categoryIcons.ts` | Organized all icons into 7 semantic groups (`CATEGORY_ICON_GROUPS`) and added `syncGlobalIconPreferences` and `resolveIconKeyForRecord` so edited icons reflect live across all transaction cards. |
-| `src/components/SettingsView.tsx` | Wired `IconPickerModal` for editing existing and proposing new icons across Expense Subcategories, Income Sources, and Sources / Origins with immediate persistence. |
-| `src/components/RecordCard.tsx` | Upgraded transaction cards across Overview, Income, Expenses, Accounts, Budgets, and Analytics to render color-blended icons matching each expense subcategory, income source, or transfer. |
-| `src/App.tsx` | Synchronized `syncGlobalIconPreferences(settings)` so icon edits in Settings reflect immediately across all views. |
-| `src/lib/calculations.ts` | Preserved `subcategoryIcons` in `getEffectiveExpenseCategoryPreferences`, bumped `APP_VERSION` to `4.26.0`, and prepended the `v4.26.0` release log entry. |
-| `package.json` | Bumped package Semantic Version to `4.26.0` aligned with `APP_VERSION`. |
-| `README.md` | Updated version header and `v4.26.0` per-file GitHub commit change summary using `and` consistently. |
+| `src/types/finance.ts` | Added `FxRateSource` (`'market' \| 'bog'`) type and optional `fxRateSource` field on `UserSettings`. |
+| `src/lib/firestoreService.ts` | Hydrated and persisted `fxRateSource` in `fetchUserSettings` and `saveUserSettings`. |
+| `firestore.rules` | Updated `isValidUserSettings` allowlist and enum validation to permit optional `fxRateSource` (`'market'` or `'bog'`). |
+| `src/lib/currencyService.ts` | Added Bank of Ghana and Live Market provider support, `getFxSourceLabel`, provider-scoped FX caching, and `convertWithManualOrAutoRate`. |
+| `src/components/FxRateSelector.tsx` | Created reusable bidirectional FX conversion control allowing users to choose automatic Bank of Ghana / Live Market rates or enter a custom dealing rate. |
+| `src/components/SettingsView.tsx` | Added **Automatic FX Rate Source** selector (`Live Market` vs `Bank of Ghana`) in the Currency section. |
+| `src/components/AccountsView.tsx` | Wired `FxRateSelector` and `settings.fxRateSource` across Create Account, Edit Account, Transfer Funds (foreign to base and base to foreign), and Savings Vault Debit/Credit flows. |
+| `src/components/IncomeLogView.tsx` | Wired `FxRateSelector` and `settings.fxRateSource` into Record Income and Edit Income when income currency differs from base currency. |
+| `src/components/FlexibleExpensesView.tsx` | Added per-row `rateMode` and `customRate` support with `FxRateSelector` and `settings.fxRateSource` in batch expense recording. |
+| `src/components/FloatingQuickActions.tsx` | Wired `FxRateSelector` and `settings.fxRateSource` across Quick Transfer, Quick Income, and Quick Expense modals. |
+| `src/components/DashboardView.tsx` | Passed `settings.fxRateSource` to FX rate hydration so overview totals match the selected provider. |
+| `src/components/AnalyticsView.tsx` | Redesigned Analytics with a Quick-Jump Module Bar, Expand All / Collapse All toggle, live collapsed KPI badges, FX provider badge, `and` copy cleanup, and 3 new collapsible modules (Budgets and Goals Performance, Multi-Currency FX Exposure, and Recurring Patterns). |
+| `src/lib/appAssistantIntelligence.ts` | Enriched AI context with 6-month trends, FX settings, vault earnings, and workflow guide; added `isOutOfAppContextQuery` guard and natural-language affordability, FX, and optimization reasoning. |
+| `src/components/DeductionAgentModal.tsx` | Added `outOfContext` visual indicator and handling so out-of-scope prompts do not inject unrelated actions, and updated natural-language composer prompt. |
+| `server.ts` | Extended `GET /api/fx/rates` with `?source=market\|bog` (Bank of Ghana interbank reference support) and upgraded `POST /api/ai/app-assistant` prompt and schema with critical reasoning and strict `outOfContext` detection. |
+| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.27.0` and prepended the `v4.27.0` release log entry. |
+| `package.json` | Bumped package Semantic Version to `4.27.0` aligned with `APP_VERSION`. |
+| `README.md` | Updated architecture tree, capabilities, version header, and `v4.27.0` per-file GitHub commit change summary using `and` consistently. |

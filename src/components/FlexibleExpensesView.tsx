@@ -32,6 +32,7 @@ import {
   fetchMarketExchangeRates,
   getInitialFxSnapshot,
   convertCurrency2dp,
+  convertWithManualOrAutoRate,
   roundTo2Decimals,
   format2PointFloat,
   getAccountCurrency,
@@ -56,6 +57,7 @@ import {
   FrequentExpenseSuggestion,
 } from '../lib/deductionIntelligence.ts';
 import { RecordCard, ExpenseDetailPopupModal } from './RecordCard.tsx';
+import { FxRateSelector } from './FxRateSelector.tsx';
 
 interface ExpenseDraftRow {
   rowId: string;
@@ -68,6 +70,8 @@ interface ExpenseDraftRow {
   currency: string;
   amount: string;
   notes: string;
+  rateMode?: 'auto' | 'custom';
+  customRate?: string;
 }
 
 interface FlexibleExpensesViewProps {
@@ -135,14 +139,14 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
   );
 
   const [fxSnapshot, setFxSnapshot] = useState<MarketFxSnapshot>(() =>
-    getInitialFxSnapshot(currency)
+    getInitialFxSnapshot(currency, settings.fxRateSource)
   );
 
   useEffect(() => {
-    fetchMarketExchangeRates(currency).then((snap) => {
+    fetchMarketExchangeRates(currency, settings.fxRateSource).then((snap) => {
       setFxSnapshot(snap);
     });
-  }, [currency]);
+  }, [currency, settings.fxRateSource]);
 
   const createEmptyRow = (
     dateVal = todayStr,
@@ -468,11 +472,13 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
             accounts.find((a) => a.id === resolvedAccId),
             currency
           );
-        const { convertedAmount } = convertCurrency2dp(
+        const { convertedAmount } = convertWithManualOrAutoRate(
           rawAmt,
           rowCurr,
           currency,
-          fxSnapshot
+          fxSnapshot,
+          r.rateMode || 'auto',
+          r.customRate
         );
         return sum + convertedAmount;
       }, 0),
@@ -526,11 +532,13 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
               currency
             )
           ).toUpperCase();
-          const { convertedAmount, exchangeRate2dp } = convertCurrency2dp(
+          const { convertedAmount, exchangeRate2dp } = convertWithManualOrAutoRate(
             rawAmt,
             rowCurr,
             currency,
-            fxSnapshot
+            fxSnapshot,
+            r.rateMode || 'auto',
+            r.customRate
           );
           const toLabel = r.recipient.trim();
           const noteLabel = r.notes.trim();
@@ -1053,17 +1061,22 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
                   fxSnapshot
                 );
                 const rawRowAmt = parseFloat(row.amount) || 0;
-                const accConv = convertCurrency2dp(
-                  rawRowAmt,
-                  rowCurr,
-                  accCurr,
-                  fxSnapshot
-                );
-                const baseConv = convertCurrency2dp(
+                const rowTargetFxCurr = rowCurr !== currency ? currency : accCurr;
+                const baseConv = convertWithManualOrAutoRate(
                   rawRowAmt,
                   rowCurr,
                   currency,
-                  fxSnapshot
+                  fxSnapshot,
+                  row.rateMode || 'auto',
+                  row.customRate
+                );
+                const accConv = convertWithManualOrAutoRate(
+                  rawRowAmt,
+                  rowCurr,
+                  accCurr,
+                  fxSnapshot,
+                  rowTargetFxCurr === accCurr ? row.rateMode || 'auto' : 'auto',
+                  rowTargetFxCurr === accCurr ? row.customRate : undefined
                 );
 
                 return (
@@ -1313,17 +1326,37 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
                       </div>
                     </div>
 
-                    {rawRowAmt > 0 && (rowCurr !== accCurr || rowCurr !== currency) && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px]">
-                        <span className="font-mono text-slate-600 tabular-nums">
-                          Auto Rate: 1 {rowCurr} = {format2PointFloat(accConv.exchangeRate2dp)} {accCurr}
-                        </span>
-                        <span className="font-mono font-semibold text-rose-600 tabular-nums">
-                          Deducts {formatAmount(accConv.convertedAmount, accCurr)} from {selectedAcc?.name || 'Account'}
-                          {accCurr !== currency
-                            ? ` (${formatAmount(baseConv.convertedAmount, currency)})`
-                            : ''}
-                        </span>
+                    {(rowCurr !== accCurr || rowCurr !== currency) && (
+                      <div className="space-y-1.5">
+                        <FxRateSelector
+                          fromCurrency={rowCurr}
+                          toCurrency={rowTargetFxCurr}
+                          amount={rawRowAmt}
+                          fxSnapshot={fxSnapshot}
+                          fxRateSource={settings.fxRateSource}
+                          rateMode={row.rateMode || 'auto'}
+                          customRate={row.customRate || ''}
+                          onRateModeChange={(mode) =>
+                            handleUpdateRow(row.rowId, { rateMode: mode })
+                          }
+                          onCustomRateChange={(val) =>
+                            handleUpdateRow(row.rowId, { customRate: val })
+                          }
+                          compact
+                        />
+                        {rawRowAmt > 0 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px]">
+                            <span className="font-mono text-slate-600 tabular-nums">
+                              Applied Rate: 1 {rowCurr} = {format2PointFloat(rowTargetFxCurr === currency ? baseConv.exchangeRate2dp : accConv.exchangeRate2dp)} {rowTargetFxCurr}
+                            </span>
+                            <span className="font-mono font-semibold text-rose-600 tabular-nums">
+                              Deducts {formatAmount(accConv.convertedAmount, accCurr)} from {selectedAcc?.name || 'Account'}
+                              {accCurr !== currency
+                                ? ` (${formatAmount(baseConv.convertedAmount, currency)})`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     )}
 

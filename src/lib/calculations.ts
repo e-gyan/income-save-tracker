@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.26.0';
+export const APP_VERSION = '4.27.0';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.27.0',
+    date: '2026-12-11',
+    summary:
+      'Added Automatic FX Rate Source selection in Settings (Bank of Ghana or Live Market) and per-transaction Custom Rate input across Accounts, Transfers, Savings Vaults, Income, Expenses, and Quick Record (bidirectional foreign to base and base to foreign); redesigned Analytics with a quick-jump module bar, Expand All / Collapse All toggle, live collapsed KPI previews, and new collapsible Budgets and Goals Performance, Multi-Currency FX Exposure, and Recurring Patterns modules; upgraded App Assistant natural-language reasoning with a strict out-of-context guard.',
+  },
   {
     version: '4.26.0',
     date: '2026-12-10',

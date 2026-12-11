@@ -38,6 +38,7 @@ import {
   fetchMarketExchangeRates,
   getInitialFxSnapshot,
   convertCurrency2dp,
+  convertWithManualOrAutoRate,
   getExchangeRate,
   roundTo2Decimals,
   format2PointFloat,
@@ -64,6 +65,7 @@ import {
   isDateInPreset,
 } from '../lib/dateFilters.ts';
 import { RecordCard } from './RecordCard.tsx';
+import { FxRateSelector } from './FxRateSelector.tsx';
 
 interface QueuedIncomeEntry {
   queueId: string;
@@ -280,17 +282,21 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
     getAccountCurrency(defaultAccount, currency || 'GHS')
   );
   const [grossAmount, setGrossAmount] = useState<string>('');
+  const [incomeRateMode, setIncomeRateMode] = useState<'auto' | 'custom'>('auto');
+  const [incomeCustomRate, setIncomeCustomRate] = useState<string>('');
+  const [editRateMode, setEditRateMode] = useState<'auto' | 'custom'>('auto');
+  const [editCustomRate, setEditCustomRate] = useState<string>('');
 
-  // Real-time Market Exchange Rates state
+  // Real-time Exchange Rates state (Live Market or Bank of Ghana)
   const [fxSnapshot, setFxSnapshot] = useState<MarketFxSnapshot>(() =>
-    getInitialFxSnapshot(currency)
+    getInitialFxSnapshot(currency, settings.fxRateSource)
   );
 
   useEffect(() => {
-    fetchMarketExchangeRates(currency).then((snap) => {
+    fetchMarketExchangeRates(currency, settings.fxRateSource).then((snap) => {
       setFxSnapshot(snap);
     });
-  }, [currency]);
+  }, [currency, settings.fxRateSource]);
 
   const persistIncomeSourceOption = (rawSource: string) => {
     const trimmed = rawSource.trim();
@@ -671,13 +677,22 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
 
   const rawDraftInputGross = roundTo2Decimals(Math.max(0, parseFloat(grossAmount) || 0));
   const draftConversion = useMemo(() => {
-    return convertCurrency2dp(
+    return convertWithManualOrAutoRate(
       rawDraftInputGross,
       activeIncomeCurrency,
       currency,
-      fxSnapshot
+      fxSnapshot,
+      incomeRateMode,
+      incomeCustomRate
     );
-  }, [rawDraftInputGross, activeIncomeCurrency, currency, fxSnapshot]);
+  }, [
+    rawDraftInputGross,
+    activeIncomeCurrency,
+    currency,
+    fxSnapshot,
+    incomeRateMode,
+    incomeCustomRate,
+  ]);
 
   // Save & compute the income in the account's native currency without conversion
   const numericDraftGross = rawDraftInputGross;
@@ -1202,6 +1217,10 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
     );
     setEditCurrency(incNativeCurr);
     setEditGross(String(roundTo2Decimals(nativeGross)));
+    setEditRateMode('auto');
+    setEditCustomRate(
+      inc.exchangeRate && inc.exchangeRate > 0 ? String(inc.exchangeRate) : ''
+    );
     const effectiveNetDest = getEffectiveNetTransferAccountId(inc, settings, accounts);
     setEditNetTransferAccountId(effectiveNetDest);
     setEditCategory(inc.category || 'General');
@@ -1213,11 +1232,13 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
     const selectedEditCurr = (
       editCurrency || getAccountCurrency(targetEditAcc, currency)
     ).toUpperCase();
-    const { exchangeRate2dp } = convertCurrency2dp(
+    const { exchangeRate2dp } = convertWithManualOrAutoRate(
       rawEditInputGross,
       selectedEditCurr,
       currency,
-      fxSnapshot
+      fxSnapshot,
+      editRateMode,
+      editCustomRate
     );
 
     const resolvedSource =
@@ -2204,22 +2225,36 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
                 </div>
 
                 {activeIncomeCurrency !== currency && (
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-1 text-xs">
-                    <div className="flex items-center justify-between gap-2 text-slate-600">
-                      <span>
-                        Saved in Account Currency ({activeIncomeCurrency})
-                      </span>
-                      <span className="font-mono font-semibold text-emerald-700 tabular-nums">
-                        {formatAmount(rawDraftInputGross, activeIncomeCurrency)} (No Conversion)
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-200/70 pt-1">
-                      <span>
-                        Totals Equivalent ({currency} @ {format2PointFloat(draftConversion.exchangeRate2dp)})
-                      </span>
-                      <span className="font-mono font-semibold text-slate-800 tabular-nums">
-                        {formatAmount(draftConversion.convertedAmount, currency)}
-                      </span>
+                  <div className="space-y-2">
+                    <FxRateSelector
+                      fromCurrency={activeIncomeCurrency}
+                      toCurrency={currency}
+                      amount={rawDraftInputGross}
+                      fxSnapshot={fxSnapshot}
+                      fxRateSource={settings.fxRateSource}
+                      rateMode={incomeRateMode}
+                      customRate={incomeCustomRate}
+                      onRateModeChange={setIncomeRateMode}
+                      onCustomRateChange={setIncomeCustomRate}
+                      compact
+                    />
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2 text-slate-600">
+                        <span>
+                          Saved in Account Currency ({activeIncomeCurrency})
+                        </span>
+                        <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                          {formatAmount(rawDraftInputGross, activeIncomeCurrency)} (No Conversion)
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-200/70 pt-1">
+                        <span>
+                          Totals Equivalent ({currency} @ {format2PointFloat(draftConversion.exchangeRate2dp)})
+                        </span>
+                        <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                          {formatAmount(draftConversion.convertedAmount, currency)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -3590,40 +3625,18 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
                           </div>
 
                           {editCurrency !== currency && (
-                            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-1 text-xs">
-                              <div className="flex items-center justify-between gap-2 text-slate-600">
-                                <span>
-                                  Saved in Account Currency ({editCurrency})
-                                </span>
-                                <span className="font-mono font-semibold text-emerald-700 tabular-nums">
-                                  {formatAmount(parseFloat(editGross) || 0, editCurrency)} (No Conversion)
-                                </span>
-                              </div>
-                              <div className="flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-200/70 pt-1">
-                                <span>
-                                  Totals Equivalent ({currency} @{' '}
-                                  {format2PointFloat(
-                                    getExchangeRate(
-                                      editCurrency,
-                                      currency,
-                                      fxSnapshot
-                                    ).rate2dp
-                                  )}
-                                  )
-                                </span>
-                                <span className="font-mono font-semibold text-slate-800 tabular-nums">
-                                  {formatAmount(
-                                    convertCurrency2dp(
-                                      parseFloat(editGross) || 0,
-                                      editCurrency,
-                                      currency,
-                                      fxSnapshot
-                                    ).convertedAmount,
-                                    currency
-                                  )}
-                                </span>
-                              </div>
-                            </div>
+                            <FxRateSelector
+                              fromCurrency={editCurrency}
+                              toCurrency={currency}
+                              amount={parseFloat(editGross) || 0}
+                              fxSnapshot={fxSnapshot}
+                              fxRateSource={settings.fxRateSource}
+                              rateMode={editRateMode}
+                              customRate={editCustomRate}
+                              onRateModeChange={setEditRateMode}
+                              onCustomRateChange={setEditCustomRate}
+                              compact
+                            />
                           )}
                         </div>
 

@@ -36,11 +36,18 @@ import {
   fetchMarketExchangeRates,
   getInitialFxSnapshot,
   convertCurrency2dp,
+  getExchangeRate,
+  getFxSourceLabel,
+  format2PointFloat,
   getAccountCurrency,
   getAccountNativeBalance,
   roundTo2Decimals,
   MarketFxSnapshot,
 } from '../lib/currencyService.ts';
+import {
+  CategoryIcon,
+  resolveIconKeyForRecord,
+} from '../lib/categoryIcons.ts';
 import { getColorThemeConfig } from '../lib/colorThemes.ts';
 import {
   TimeRangePreset,
@@ -181,17 +188,67 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const [isSourcesCollapsed, setIsSourcesCollapsed] = useState(true);
   const [isTimelineCollapsed, setIsTimelineCollapsed] = useState(true);
   const [isRecentExpensesCollapsed, setIsRecentExpensesCollapsed] = useState(true);
+  const [isBudgetsCollapsed, setIsBudgetsCollapsed] = useState(true);
+  const [isFxExposureCollapsed, setIsFxExposureCollapsed] = useState(true);
+  const [isRecurringCollapsed, setIsRecurringCollapsed] = useState(true);
   const [visibleRecentCount, setVisibleRecentCount] = useState(30);
 
   const [fxSnapshot, setFxSnapshot] = useState<MarketFxSnapshot>(() =>
-    getInitialFxSnapshot(currency)
+    getInitialFxSnapshot(currency, settings.fxRateSource)
   );
 
   useEffect(() => {
-    fetchMarketExchangeRates(currency).then((snap) => {
+    fetchMarketExchangeRates(currency, settings.fxRateSource).then((snap) => {
       setFxSnapshot(snap);
     });
-  }, [currency]);
+  }, [currency, settings.fxRateSource]);
+
+  const anySectionExpanded =
+    !isSummaryCardsCollapsed ||
+    !isKeyMetricsCollapsed ||
+    !isBudgetsCollapsed ||
+    !isFxExposureCollapsed ||
+    !isPieSectionCollapsed ||
+    !isAccountsPerfCollapsed ||
+    !isMoMCategoriesCollapsed ||
+    !isExpenseCategoriesCollapsed ||
+    !isRecipientsCollapsed ||
+    !isVaultsCollapsed ||
+    !isSourcesCollapsed ||
+    !isRecurringCollapsed ||
+    !isTimelineCollapsed ||
+    !isRecentExpensesCollapsed;
+
+  const handleToggleAllSections = () => {
+    const nextCollapsed = anySectionExpanded;
+    setIsSummaryCardsCollapsed(nextCollapsed);
+    setIsKeyMetricsCollapsed(nextCollapsed);
+    setIsBudgetsCollapsed(nextCollapsed);
+    setIsFxExposureCollapsed(nextCollapsed);
+    setIsPieSectionCollapsed(nextCollapsed);
+    setIsAccountsPerfCollapsed(nextCollapsed);
+    setIsMoMCategoriesCollapsed(nextCollapsed);
+    setIsExpenseCategoriesCollapsed(nextCollapsed);
+    setIsRecipientsCollapsed(nextCollapsed);
+    setIsVaultsCollapsed(nextCollapsed);
+    setIsSourcesCollapsed(nextCollapsed);
+    setIsRecurringCollapsed(nextCollapsed);
+    setIsTimelineCollapsed(nextCollapsed);
+    setIsRecentExpensesCollapsed(nextCollapsed);
+  };
+
+  const jumpToAnalyticsSection = (
+    elementId: string,
+    setCollapsed: React.Dispatch<React.SetStateAction<boolean>>
+  ) => {
+    setCollapsed(false);
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById(elementId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  };
 
   const colorConfig = useMemo(
     () => getColorThemeConfig(settings.colorTheme),
@@ -1296,39 +1353,312 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     return map;
   }, [recentExpensesSlice, settings, expenses]);
 
+  // Dedicated Budgets and Goals Performance Evaluation
+  const evaluatedBudgetsList = useMemo(() => {
+    if (!budgets || budgets.length === 0) return [];
+    return evaluateAllBudgets(
+      budgets,
+      expenses,
+      incomes,
+      accounts,
+      settings,
+      fxSnapshot,
+      new Date(),
+      false,
+      transfers
+    ).sort((a, b) => {
+      if (a.budget.isExpiredDisabled !== b.budget.isExpiredDisabled) {
+        return a.budget.isExpiredDisabled ? 1 : -1;
+      }
+      return b.usagePercentage - a.usagePercentage;
+    });
+  }, [budgets, expenses, incomes, accounts, settings, fxSnapshot, transfers]);
+
+  // Multi-Currency and FX Exposure Intelligence
+  const fxExposureSummary = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        code: string;
+        accountCount: number;
+        nativeLiquidity: number;
+        baseLiquidity: number;
+        nativeIncome: number;
+        nativeExpense: number;
+        rateToBase: number;
+      }
+    >();
+    const ensure = (code: string) => {
+      const upper = (code || currency || 'GHS').trim().toUpperCase();
+      if (!map.has(upper)) {
+        map.set(upper, {
+          code: upper,
+          accountCount: 0,
+          nativeLiquidity: 0,
+          baseLiquidity: 0,
+          nativeIncome: 0,
+          nativeExpense: 0,
+          rateToBase: getExchangeRate(upper, currency, fxSnapshot).rate2dp,
+        });
+      }
+      return map.get(upper)!;
+    };
+
+    for (const s of summaries) {
+      const code = getAccountCurrency(s.account, currency);
+      const entry = ensure(code);
+      entry.accountCount += 1;
+      entry.nativeLiquidity = roundTo2Decimals(
+        entry.nativeLiquidity +
+          (s.nativeCurrentCashBalance ?? s.currentCashBalance)
+      );
+      entry.baseLiquidity = roundTo2Decimals(
+        entry.baseLiquidity + s.currentCashBalance
+      );
+    }
+
+    for (const inc of incomes) {
+      const acc = accounts.find((a) => a.id === inc.accountId);
+      const code = (inc.currency || getAccountCurrency(acc, currency)).toUpperCase();
+      const entry = ensure(code);
+      const amt = Number(inc.originalGrossAmount ?? inc.grossAmount ?? 0) || 0;
+      entry.nativeIncome = roundTo2Decimals(entry.nativeIncome + amt);
+    }
+
+    for (const exp of allCombinedExpenses) {
+      if (exp.vaultAction === 'credit') continue;
+      const { currency: expCurr, nativeAmount } = getExpenseNativeAndBaseAmount(
+        exp,
+        settings,
+        accounts,
+        fxSnapshot
+      );
+      const entry = ensure(expCurr);
+      entry.nativeExpense = roundTo2Decimals(entry.nativeExpense + nativeAmount);
+    }
+
+    const items = Array.from(map.values()).sort(
+      (a, b) => Math.abs(b.baseLiquidity) - Math.abs(a.baseLiquidity)
+    );
+    const foreignCount = items.filter((i) => i.code !== currency.toUpperCase()).length;
+    return {
+      items,
+      foreignCount,
+      sourceLabel: fxSnapshot.sourceLabel || getFxSourceLabel(settings.fxRateSource),
+    };
+  }, [summaries, incomes, allCombinedExpenses, accounts, settings, currency, fxSnapshot]);
+
+  // Recurring Occurrences and Spending Patterns Detection
+  const recurringPatterns = useMemo(() => {
+    const detectCadence = (dates: string[]): string => {
+      if (dates.length < 2) return 'Single';
+      const sortedMs = dates
+        .map((d) => new Date(`${d}T00:00:00`).getTime())
+        .filter((ms) => Number.isFinite(ms))
+        .sort((a, b) => a - b);
+      if (sortedMs.length < 2) return 'Periodic';
+      let gapSum = 0;
+      let gapCount = 0;
+      for (let i = 1; i < sortedMs.length; i++) {
+        const diffDays = (sortedMs[i] - sortedMs[i - 1]) / (1000 * 60 * 60 * 24);
+        if (diffDays > 0) {
+          gapSum += diffDays;
+          gapCount += 1;
+        }
+      }
+      if (gapCount === 0) return 'Same Day';
+      const avgGap = gapSum / gapCount;
+      if (avgGap <= 10) return 'Weekly';
+      if (avgGap <= 20) return 'Bi-Weekly';
+      if (avgGap <= 40) return 'Monthly';
+      if (avgGap <= 105) return 'Quarterly';
+      return 'Periodic';
+    };
+
+    const expenseBuckets = new Map<
+      string,
+      {
+        label: string;
+        category: string;
+        subcategory: string;
+        count: number;
+        totalBase: number;
+        dates: string[];
+        color: string;
+      }
+    >();
+
+    for (const exp of allCombinedExpenses) {
+      if (exp.vaultAction === 'credit') continue;
+      const label = (
+        exp.recipient?.trim() ||
+        exp.subcategory?.trim() ||
+        exp.category?.trim() ||
+        'Expense'
+      ).trim();
+      const key = label.toLowerCase();
+      const { baseAmount } = getExpenseNativeAndBaseAmount(
+        exp,
+        settings,
+        accounts,
+        fxSnapshot
+      );
+      if (!expenseBuckets.has(key)) {
+        expenseBuckets.set(key, {
+          label,
+          category: exp.category || 'General',
+          subcategory: exp.subcategory || exp.category || 'General',
+          count: 0,
+          totalBase: 0,
+          dates: [],
+          color: resolveIntuitiveSubcategoryColor(
+            exp.subcategory || exp.category,
+            exp.category,
+            settings,
+            expenses
+          ),
+        });
+      }
+      const b = expenseBuckets.get(key)!;
+      b.count += 1;
+      b.totalBase = roundTo2Decimals(b.totalBase + baseAmount);
+      if (exp.date) b.dates.push(exp.date);
+    }
+
+    const recurringExpenses = Array.from(expenseBuckets.values())
+      .filter((b) => b.count >= 2)
+      .map((b) => {
+        const sortedDates = [...b.dates].sort();
+        return {
+          ...b,
+          avgBase: roundTo2Decimals(b.totalBase / b.count),
+          cadence: detectCadence(sortedDates),
+          lastDate: sortedDates[sortedDates.length - 1] || '',
+        };
+      })
+      .sort((a, b) => b.totalBase - a.totalBase)
+      .slice(0, 12);
+
+    const incomeBuckets = new Map<
+      string,
+      { label: string; count: number; totalBase: number; dates: string[] }
+    >();
+    for (const inc of incomes) {
+      const label = (inc.clientOrSource || 'Income').trim();
+      const key = label.toLowerCase();
+      const { baseGross } = getIncomeBaseGross(inc, settings, accounts, fxSnapshot);
+      if (!incomeBuckets.has(key)) {
+        incomeBuckets.set(key, { label, count: 0, totalBase: 0, dates: [] });
+      }
+      const b = incomeBuckets.get(key)!;
+      b.count += 1;
+      b.totalBase = roundTo2Decimals(b.totalBase + baseGross);
+      if (inc.date) b.dates.push(inc.date);
+    }
+
+    const recurringIncomes = Array.from(incomeBuckets.values())
+      .filter((b) => b.count >= 2)
+      .map((b) => {
+        const sortedDates = [...b.dates].sort();
+        return {
+          ...b,
+          avgBase: roundTo2Decimals(b.totalBase / b.count),
+          cadence: detectCadence(sortedDates),
+          lastDate: sortedDates[sortedDates.length - 1] || '',
+        };
+      })
+      .sort((a, b) => b.totalBase - a.totalBase)
+      .slice(0, 8);
+
+    return {
+      expenses: recurringExpenses,
+      incomes: recurringIncomes,
+      totalCount: recurringExpenses.length + recurringIncomes.length,
+    };
+  }, [allCombinedExpenses, incomes, accounts, settings, expenses, fxSnapshot]);
+
+  const netCashFlowBase = roundTo2Decimals(
+    analytics.totalGross - analytics.totalAllExpenses
+  );
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/80 pb-4">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 break-words">
-            Analytics & Insights
-          </h1>
-          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
-            {getPresetLabel(timeRange, customDateRange)}
-          </span>
+      <div className="space-y-3 border-b border-slate-200/80 pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 break-words">
+              Analytics and Insights
+            </h1>
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+              {getPresetLabel(timeRange, customDateRange)}
+            </span>
+            <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
+              FX: {fxExposureSummary.sourceLabel}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={handleToggleAllSections}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 text-center whitespace-nowrap"
+            >
+              {anySectionExpanded ? 'Collapse All' : 'Expand All'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateToTab('flexible_expenses')}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-center whitespace-nowrap"
+            >
+              + Record Expense
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateToTab('income_log')}
+              className="rounded-lg bg-slate-900 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white hover:bg-slate-800 text-center whitespace-nowrap"
+            >
+              + Record Income
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('flexible_expenses')}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-center whitespace-nowrap"
-          >
-            + Record Expense
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('income_log')}
-            className="rounded-lg bg-slate-900 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white hover:bg-slate-800 text-center whitespace-nowrap"
-          >
-            + Record Income
-          </button>
+        {/* Quick-Jump Module Bar (Expands and focuses any analytics module in one tap) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+          {[
+            { id: 'analytics-summary', label: 'Summary', open: !isSummaryCardsCollapsed, setter: setIsSummaryCardsCollapsed },
+            { id: 'analytics-metrics', label: 'Key Metrics', open: !isKeyMetricsCollapsed, setter: setIsKeyMetricsCollapsed },
+            { id: 'analytics-budgets', label: `Budgets (${keyMetrics.activeBudgetsCount})`, open: !isBudgetsCollapsed, setter: setIsBudgetsCollapsed },
+            { id: 'analytics-fx', label: `FX (${fxExposureSummary.items.length})`, open: !isFxExposureCollapsed, setter: setIsFxExposureCollapsed },
+            { id: 'analytics-pie', label: 'Allocation', open: !isPieSectionCollapsed, setter: setIsPieSectionCollapsed },
+            { id: 'analytics-accounts', label: 'Accounts', open: !isAccountsPerfCollapsed, setter: setIsAccountsPerfCollapsed },
+            { id: 'analytics-mom', label: 'MoM Trends', open: !isMoMCategoriesCollapsed, setter: setIsMoMCategoriesCollapsed },
+            { id: 'analytics-categories', label: 'Categories', open: !isExpenseCategoriesCollapsed, setter: setIsExpenseCategoriesCollapsed },
+            { id: 'analytics-recipients', label: 'Recipients', open: !isRecipientsCollapsed, setter: setIsRecipientsCollapsed },
+            { id: 'analytics-vaults', label: 'Vaults', open: !isVaultsCollapsed, setter: setIsVaultsCollapsed },
+            { id: 'analytics-sources', label: 'Income Sources', open: !isSourcesCollapsed, setter: setIsSourcesCollapsed },
+            { id: 'analytics-recurring', label: `Recurring (${recurringPatterns.totalCount})`, open: !isRecurringCollapsed, setter: setIsRecurringCollapsed },
+            { id: 'analytics-timeline', label: 'Timeline', open: !isTimelineCollapsed, setter: setIsTimelineCollapsed },
+            { id: 'analytics-transactions', label: 'Transactions', open: !isRecentExpensesCollapsed, setter: setIsRecentExpensesCollapsed },
+          ].map((mod) => (
+            <button
+              key={mod.id}
+              type="button"
+              onClick={() => jumpToAnalyticsSection(mod.id, mod.setter)}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors border ${
+                mod.open
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+              }`}
+            >
+              {mod.label}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* Top 4-Card Analytical KPI Strip */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+      <div id="analytics-summary" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
         <div
           onClick={() => setIsSummaryCardsCollapsed((prev) => !prev)}
           className={`flex items-center justify-between gap-3 cursor-pointer select-none ${
@@ -1336,9 +1666,23 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           }`}
         >
           <div className="min-w-0">
-            <h2 className="font-display text-base font-semibold text-slate-900 break-words">
-              Financial Summary
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+                Financial Summary
+              </h2>
+              {isSummaryCardsCollapsed && (
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                    netCashFlowBase >= 0
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-rose-50 text-rose-700'
+                  }`}
+                >
+                  Net {netCashFlowBase >= 0 ? '+' : ''}
+                  {formatAmount(netCashFlowBase, currency)}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 mt-0.5 break-words">
               Income, expenses, savings accumulated, and cash liquidity
             </p>
@@ -1588,7 +1932,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 },
                 {
                   id: 'sum_flexible_expenses',
-                  label: 'Flexible & Deduction Expenses',
+                  label: 'Flexible and Deduction Expenses',
                   group: 'expense' as const,
                   amount: periodFlexibleAndDedExp,
                   color: '#e11d48',
@@ -1628,7 +1972,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           computedPieSlices.find((s) => s.id === hoveredSliceId) || null;
 
         return (
-          <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+          <div id="analytics-pie" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
             <div
               onClick={() => setIsPieSectionCollapsed((prev) => !prev)}
               className={`flex items-start justify-between gap-3 cursor-pointer select-none ${
@@ -1636,7 +1980,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               }`}
             >
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span
                     className="h-2.5 w-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: colorConfig.primary }}
@@ -1644,6 +1988,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   <h2 className="font-display text-base font-semibold text-slate-900 break-words">
                     Quarterly Income Distribution: Savings Vaults vs. Flexible Expenses
                   </h2>
+                  {isPieSectionCollapsed && (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                      {computedPieSlices.length} slices
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5 pl-4 break-words">
                   Compare how quarterly income is distributed across your savings vaults versus flexible expenses
@@ -1839,8 +2188,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-slate-800">
                         {selectedPieQuarter === 'ALL'
-                          ? 'Distribution Across Savings Vaults & Flexible Expenses'
-                          : `${selectedPieQuarter} Distribution Across Savings Vaults & Flexible Expenses`}
+                          ? 'Distribution Across Savings Vaults and Flexible Expenses'
+                          : `${selectedPieQuarter} Distribution Across Savings Vaults and Flexible Expenses`}
                       </span>
                       <span className="font-mono text-slate-500 tabular-nums">
                         Distributed Total: {formatAmount(totalDistributed, currency)}
@@ -2024,7 +2373,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       })()}
 
       {/* Section 1: Accounts Income vs. Expenses Performance */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+      <div id="analytics-accounts" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
         <div
           onClick={() => setIsAccountsPerfCollapsed((prev) => !prev)}
           className={`flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none ${
@@ -2032,9 +2381,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           }`}
         >
           <div className="min-w-0">
-            <h2 className="font-display text-base font-semibold text-slate-900">
-              Accounts: Income &amp; Expenses
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Accounts: Income and Expenses
+              </h2>
+              {isAccountsPerfCollapsed && (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                  {summaries.length} accounts · {formatAmount(totalCashAcrossAllAccounts, currency)}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 mt-0.5">
               Per-account inflows, outflows, net flow, and current balance
             </p>
@@ -2249,8 +2605,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         )}
       </div>
 
-      {/* Section 2: Key Financial Performance & Efficiency Metrics */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+      {/* Section 2: Key Financial Performance and Efficiency Metrics */}
+      <div id="analytics-metrics" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
         <div
           onClick={() => setIsKeyMetricsCollapsed((prev) => !prev)}
           className={`flex items-center justify-between gap-3 cursor-pointer select-none ${
@@ -2258,9 +2614,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           }`}
         >
           <div className="min-w-0">
-            <h2 className="font-display text-base font-semibold text-slate-900">
-              Key Financial Performance Metrics
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Key Financial Performance Metrics
+              </h2>
+              {isKeyMetricsCollapsed && (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                  Runway {keyMetrics.cashRunwayMonths !== null ? `${keyMetrics.cashRunwayMonths} mo` : 'N/A'} · Savings {formatPercent(analytics.effectiveSavingsRate)}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 mt-0.5">
               Efficiency ratios, burn velocity, cash runway, top cost driver, and budget adherence
             </p>
@@ -2456,7 +2819,310 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         const topCreepingCategory = creepingCategories[0] || null;
 
         return (
-          <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+          <>
+          {/* Budgets and Goals Performance (Collapsible, Collapsed by Default) */}
+          <div id="analytics-budgets" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
+            <div
+              onClick={() => setIsBudgetsCollapsed((prev) => !prev)}
+              className={`flex items-start justify-between gap-3 cursor-pointer select-none ${
+                isBudgetsCollapsed ? '' : 'border-b border-slate-100 pb-3.5 mb-4'
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+                    Budgets and Goals Performance ({keyMetrics.activeBudgetsCount})
+                  </h2>
+                  {isBudgetsCollapsed && keyMetrics.activeBudgetsCount > 0 && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                        keyMetrics.alertBudgets > 0
+                          ? 'bg-amber-50 text-amber-800'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {keyMetrics.healthyBudgets}/{keyMetrics.activeBudgetsCount} on track · {keyMetrics.budgetUtilizationPct}% used
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 break-words">
+                  Live utilization, remaining allowance, and threshold alerts across active budgets
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsBudgetsCollapsed((prev) => !prev);
+                }}
+                className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+              >
+                <span>{isBudgetsCollapsed ? 'Expand' : 'Collapse'}</span>
+                <svg
+                  className={`h-3.5 w-3.5 text-slate-500 transition-transform ${
+                    isBudgetsCollapsed ? '' : 'rotate-180'
+                  }`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+            </div>
+
+            {!isBudgetsCollapsed && (
+              <div className="space-y-4">
+                {evaluatedBudgetsList.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-slate-200 py-6 px-4 text-center space-y-2">
+                    <p className="text-xs text-slate-500">
+                      No budgets or goals configured yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateToTab('budgets')}
+                      className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                      Create Budget or Goal
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                      <div>
+                        <div className="text-[11px] text-slate-500">Active Budgets</div>
+                        <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                          {keyMetrics.activeBudgetsCount}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-slate-500">On Track</div>
+                        <div className="font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                          {keyMetrics.healthyBudgets}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-slate-500">Attention / Over</div>
+                        <div
+                          className={`font-mono text-sm font-bold tabular-nums ${
+                            keyMetrics.alertBudgets > 0 ? 'text-rose-600' : 'text-slate-900'
+                          }`}
+                        >
+                          {keyMetrics.alertBudgets}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-slate-500">Overall Utilization</div>
+                        <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                          {keyMetrics.budgetUtilizationPct}%
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                      {evaluatedBudgetsList.map((ev) => {
+                        const pctClamped = Math.min(100, Math.max(0, Math.round(ev.usagePercentage)));
+                        const barColor =
+                          ev.status === 'exceeded' || ev.status === 'at_limit'
+                            ? '#e11d48'
+                            : ev.status === 'warning'
+                              ? '#d97706'
+                              : '#059669';
+                        const badgeClass =
+                          ev.status === 'exceeded' || ev.status === 'at_limit'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : ev.status === 'warning'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                        const statusLabel = ev.budget.isExpiredDisabled
+                          ? 'Expired'
+                          : ev.status === 'exceeded'
+                            ? 'Exceeded'
+                            : ev.status === 'at_limit'
+                              ? 'At Limit'
+                              : ev.status === 'warning'
+                                ? 'Near Limit'
+                                : 'On Track';
+                        const scopeLabel =
+                          ev.budget.categories?.[0] ||
+                          ev.budget.subcategories?.[0] ||
+                          'All Categories';
+                        return (
+                          <div key={ev.budget.id} className="p-3.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-semibold text-slate-900 truncate">
+                                    {ev.budget.name}
+                                  </span>
+                                  <span
+                                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeClass}`}
+                                  >
+                                    {statusLabel}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {scopeLabel} · {ev.periodWindow.label} · {ev.periodWindow.daysRemaining}d left
+                                </div>
+                              </div>
+                              <div className="text-right font-mono text-xs tabular-nums">
+                                <div className="font-semibold text-slate-900">
+                                  {formatAmount(ev.spentAmountBase, currency)} / {formatAmount(ev.budgetLimitBase, currency)}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {ev.residualAmountBase >= 0
+                                    ? `${formatAmount(ev.residualAmountBase, currency)} left`
+                                    : `${formatAmount(Math.abs(ev.residualAmountBase), currency)} over`}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-all"
+                                style={{ width: `${pctClamped}%`, backgroundColor: barColor }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onNavigateToTab('budgets')}
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Manage Budgets and Goals
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Multi-Currency and FX Exposure (Collapsible, Collapsed by Default) */}
+          <div id="analytics-fx" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
+            <div
+              onClick={() => setIsFxExposureCollapsed((prev) => !prev)}
+              className={`flex items-start justify-between gap-3 cursor-pointer select-none ${
+                isFxExposureCollapsed ? '' : 'border-b border-slate-100 pb-3.5 mb-4'
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+                    Multi-Currency and FX Exposure ({fxExposureSummary.items.length})
+                  </h2>
+                  {isFxExposureCollapsed && (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                      Base: {currency} · {fxExposureSummary.sourceLabel}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 break-words">
+                  Balances, inflows, outflows, and live {fxExposureSummary.sourceLabel} rates per currency
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsFxExposureCollapsed((prev) => !prev);
+                }}
+                className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+              >
+                <span>{isFxExposureCollapsed ? 'Expand' : 'Collapse'}</span>
+                <svg
+                  className={`h-3.5 w-3.5 text-slate-500 transition-transform ${
+                    isFxExposureCollapsed ? '' : 'rotate-180'
+                  }`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+            </div>
+
+            {!isFxExposureCollapsed && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {fxExposureSummary.items.map((item) => {
+                    const isBase = item.code === currency.toUpperCase();
+                    return (
+                      <div
+                        key={item.code}
+                        className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white">
+                              {item.code}
+                            </span>
+                            {isBase && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                Base
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                            {isBase
+                              ? '1.00'
+                              : `1 ${item.code} = ${format2PointFloat(item.rateToBase)} ${currency}`}
+                          </span>
+                        </div>
+                        <div className="space-y-1 font-mono text-xs tabular-nums pt-1 border-t border-slate-200/70">
+                          <div className="flex justify-between gap-2">
+                            <span className="font-sans text-slate-500">Liquidity ({item.accountCount} acc)</span>
+                            <span className="font-semibold text-slate-900">
+                              {formatAmount(item.nativeLiquidity, item.code)}
+                            </span>
+                          </div>
+                          {!isBase && (
+                            <div className="flex justify-between gap-2 text-[11px] text-slate-500">
+                              <span className="font-sans">Base Equivalent</span>
+                              <span>{formatAmount(item.baseLiquidity, currency)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between gap-2">
+                            <span className="font-sans text-slate-500">Period Income</span>
+                            <span className="text-emerald-700">
+                              +{formatAmount(item.nativeIncome, item.code)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="font-sans text-slate-500">Period Expenses</span>
+                            <span className="text-rose-600">
+                              -{formatAmount(item.nativeExpense, item.code)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
+                  <span>
+                    Active automatic provider: <strong className="text-slate-700">{fxExposureSummary.sourceLabel}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToTab('settings')}
+                    className="font-semibold text-slate-800 hover:underline"
+                  >
+                    Switch FX Provider in Settings
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div id="analytics-mom" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
             <div
               onClick={() => setIsMoMCategoriesCollapsed((prev) => !prev)}
               className={`flex items-start justify-between gap-3 cursor-pointer select-none ${
@@ -2464,9 +3130,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               }`}
             >
               <div className="min-w-0 flex-1">
-                <h2 className="font-display text-base font-semibold text-slate-900 break-words">
-                  Month-over-Month Category Spending
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+                    Month-over-Month Category Spending
+                  </h2>
+                  {isMoMCategoriesCollapsed && topCreepingCategory && (
+                    <span className="rounded-full bg-rose-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-700 tabular-nums">
+                      Rising: {topCreepingCategory.category}
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-slate-500 mt-0.5 break-words">
                   Compare monthly spending by category to spot creeping expenses early ({analytics.prevMoMLabel} vs. {analytics.latestMoMLabel})
                 </p>
@@ -2879,11 +3552,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               </div>
             )}
           </div>
+          </>
         );
       })()}
 
-      {/* Section 2: Visual Expense Analytics per Category & Subcategory */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+      {/* Section 2: Visual Expense Analytics per Category and Subcategory */}
+      <div id="analytics-categories" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
         <div
           onClick={() => setIsExpenseCategoriesCollapsed((prev) => !prev)}
           className={`flex items-start justify-between gap-3 cursor-pointer select-none ${
@@ -2891,9 +3565,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           }`}
         >
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-base font-semibold text-slate-900 break-words">
-              Expenses by Category & Subcategory ({analytics.expenseCategoriesList.length})
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+                Expenses by Category and Subcategory ({analytics.expenseCategoriesList.length})
+              </h2>
+              {isExpenseCategoriesCollapsed && analytics.expenseCategoriesList[0] && (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                  Top: {analytics.expenseCategoriesList[0].category} ({formatAmount(analytics.expenseCategoriesList[0].total, currency)})
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 mt-0.5 break-words">
               Visual breakdown across custom expense categories, subcategories, and income deduction expenses
             </p>
@@ -3129,8 +3810,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         )}
       </div>
 
-      {/* Section 3: Causes / Recipients ("To") & Deducted Account Distribution */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+      {/* Section 3: Causes / Recipients ("To") and Deducted Account Distribution */}
+      <div id="analytics-recipients" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
         <div
           onClick={() => setIsRecipientsCollapsed((prev) => !prev)}
           className={`flex items-center justify-between gap-3 cursor-pointer select-none ${
@@ -3138,9 +3819,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           }`}
         >
           <div className="min-w-0">
-            <h2 className="font-display text-base font-semibold text-slate-900 break-words">
-              Causes, Recipients ("To") & Account Outflows ({analytics.recipientsList.length})
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+                Causes, Recipients ("To") and Account Outflows ({analytics.recipientsList.length})
+              </h2>
+              {isRecipientsCollapsed && analytics.recipientsList[0] && (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                  Top: {analytics.recipientsList[0].recipient}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 mt-0.5 break-words">
               Where expenses and savings vault causes (e.g. Treasury Bond, Mutual Funds, Lands) are deployed
             </p>
@@ -3173,7 +3861,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             {/* LEFT: Recipients / Causes ("To") */}
             <div className="lg:col-span-7 space-y-2.5 min-w-0">
               <div className="text-xs font-semibold text-slate-700">
-                Top Causes & Recipients ("To")
+                Top Causes and Recipients ("To")
               </div>
               {analytics.recipientsList.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
@@ -3296,8 +3984,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         )}
       </div>
 
-      {/* Section 4: 7-Vault Savings Split Transfers & Holding Accounts (30 · 15 · 5 · 20 · 10 · 15 · 5) */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+      {/* Section 4: Savings Split Transfers and Holding Accounts */}
+      <div id="analytics-vaults" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
         <div
           onClick={() => setIsVaultsCollapsed((prev) => !prev)}
           className={`flex items-center justify-between gap-3 cursor-pointer select-none ${
@@ -3305,9 +3993,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           }`}
         >
           <div className="min-w-0">
-            <h2 className="font-display text-base font-semibold text-slate-900 break-words">
-              Savings Split Transfers & Vaults
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+                Savings Split Transfers and Vaults
+              </h2>
+              {isVaultsCollapsed && (
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 tabular-nums">
+                  {savingsSummaries.length} vaults · {formatAmount(analytics.totalSavingsSplitRouted, currency)}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 mt-0.5 break-words">
               Transfers from savings deductions, holding accounts, cause deployments, and available vault balances
             </p>
@@ -3444,16 +4139,23 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </div>
 
       {/* Section 5: Income Sources */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+      <div id="analytics-sources" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
         <div
           onClick={() => setIsSourcesCollapsed((prev) => !prev)}
           className={`flex items-center justify-between gap-3 cursor-pointer select-none ${
             isSourcesCollapsed ? '' : 'border-b border-slate-100 pb-3.5 mb-4'
           }`}
         >
-          <h2 className="font-display text-base font-semibold text-slate-900 break-words">
-            Income Sources ({analytics.sourcesList.length})
-          </h2>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+              Income Sources ({analytics.sourcesList.length})
+            </h2>
+            {isSourcesCollapsed && analytics.sourcesList[0] && (
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 tabular-nums">
+                Top: {analytics.sourcesList[0].source}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={(e) => {
@@ -3549,17 +4251,166 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         )}
       </div>
 
-      {/* Section 6: Quarterly & Monthly Summary (Collapsed by Default) */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+      {/* Recurring Occurrences and Spending Patterns (Collapsible, Collapsed by Default) */}
+      <div id="analytics-recurring" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
+        <div
+          onClick={() => setIsRecurringCollapsed((prev) => !prev)}
+          className={`flex items-center justify-between gap-3 cursor-pointer select-none ${
+            isRecurringCollapsed ? '' : 'border-b border-slate-100 pb-3.5 mb-4'
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+                Recurring Occurrences and Patterns ({recurringPatterns.totalCount})
+              </h2>
+              {isRecurringCollapsed && recurringPatterns.totalCount > 0 && (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                  {recurringPatterns.expenses.length} expenses · {recurringPatterns.incomes.length} incomes
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5 break-words">
+              Repeating bills, subscriptions, and steady income streams detected from your ledger
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsRecurringCollapsed((prev) => !prev);
+            }}
+            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 shrink-0"
+          >
+            <span>{isRecurringCollapsed ? 'Expand' : 'Collapse'}</span>
+            <svg
+              className={`h-3.5 w-3.5 text-slate-500 transition-transform ${
+                isRecurringCollapsed ? '' : 'rotate-180'
+              }`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+        </div>
+
+        {!isRecurringCollapsed && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold text-slate-700">
+                Recurring Expenses ({recurringPatterns.expenses.length})
+              </div>
+              {recurringPatterns.expenses.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 p-5 text-center text-xs text-slate-400">
+                  No repeating expense patterns detected in this period.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                  {recurringPatterns.expenses.map((item) => {
+                    const iconKey = resolveIconKeyForRecord(item.subcategory || item.category, 'expense');
+                    return (
+                      <div key={`rec_exp_${item.label}`} className="p-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border"
+                            style={{
+                              backgroundColor: `${item.color}16`,
+                              borderColor: `${item.color}38`,
+                              color: item.color,
+                            }}
+                          >
+                            <CategoryIcon iconKey={iconKey} className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900 truncate">
+                              {item.label}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {item.count}x · {item.cadence} · Last {formatDateDDMMYYYY(item.lastDate)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right font-mono text-xs tabular-nums shrink-0">
+                          <div className="font-semibold text-rose-600">
+                            -{formatAmount(item.totalBase, currency)}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Avg {formatAmount(item.avgBase, currency)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold text-slate-700">
+                Recurring Income Streams ({recurringPatterns.incomes.length})
+              </div>
+              {recurringPatterns.incomes.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 p-5 text-center text-xs text-slate-400">
+                  No repeating income streams detected in this period.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                  {recurringPatterns.incomes.map((item) => {
+                    const iconKey = resolveIconKeyForRecord(item.label, 'income');
+                    return (
+                      <div key={`rec_inc_${item.label}`} className="p-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700">
+                            <CategoryIcon iconKey={iconKey} className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900 truncate">
+                              {item.label}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {item.count}x · {item.cadence} · Last {formatDateDDMMYYYY(item.lastDate)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right font-mono text-xs tabular-nums shrink-0">
+                          <div className="font-semibold text-emerald-700">
+                            +{formatAmount(item.totalBase, currency)}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Avg {formatAmount(item.avgBase, currency)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Section 6: Quarterly and Monthly Summary (Collapsed by Default) */}
+      <div id="analytics-timeline" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
         <div
           onClick={() => setIsTimelineCollapsed((prev) => !prev)}
           className={`flex items-center justify-between gap-3 cursor-pointer select-none ${
             isTimelineCollapsed ? '' : 'border-b border-slate-100 pb-3.5 mb-4'
           }`}
         >
-          <h2 className="font-display text-base font-semibold text-slate-900 break-words">
-            Quarterly & Monthly Ledger Breakdown
-          </h2>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+              Quarterly and Monthly Ledger Breakdown
+            </h2>
+            {isTimelineCollapsed && (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                {analytics.quartersList.filter((q) => q.count > 0).length} active quarters
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={(e) => {
@@ -3655,7 +4506,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </div>
 
       {/* Section 7: Recent Expense Transactions with Direct Edit */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5">
+      <div id="analytics-transactions" className="rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 scroll-mt-4">
         <div
           onClick={() => setIsRecentExpensesCollapsed((prev) => !prev)}
           className={`flex items-center justify-between gap-3 cursor-pointer select-none ${
@@ -3663,9 +4514,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           }`}
         >
           <div className="min-w-0">
-            <h2 className="font-display text-base font-semibold text-slate-900 break-words">
-              Expense Transactions ({filteredExpensesForAnalysis.length})
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-900 break-words">
+                Expense Transactions ({filteredExpensesForAnalysis.length})
+              </h2>
+              {isRecentExpensesCollapsed && (
+                <span className="rounded-full bg-rose-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-700 tabular-nums">
+                  {formatAmount(analytics.totalAllExpenses, currency)}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 mt-0.5 break-words">
               Sorted by arrival time (dd/mm/yyyy) · Edit any expense transaction directly
             </p>

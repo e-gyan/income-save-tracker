@@ -92,14 +92,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [selectedPopupIncome, setSelectedPopupIncome] = useState<IncomeReceipt | null>(null);
   const [selectedPopupExpense, setSelectedPopupExpense] = useState<FlexibleExpense | null>(null);
   const [fxSnapshot, setFxSnapshot] = useState<MarketFxSnapshot>(() =>
-    getInitialFxSnapshot(currency)
+    getInitialFxSnapshot(currency, settings.fxRateSource)
   );
 
   React.useEffect(() => {
-    fetchMarketExchangeRates(currency).then((snap) => {
+    fetchMarketExchangeRates(currency, settings.fxRateSource).then((snap) => {
       setFxSnapshot(snap);
     });
-  }, [currency]);
+  }, [currency, settings.fxRateSource]);
 
   const colorConfig = useMemo(
     () => getColorThemeConfig(settings.colorTheme),

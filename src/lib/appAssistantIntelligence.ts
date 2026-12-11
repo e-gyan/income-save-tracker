@@ -609,8 +609,49 @@ export function buildAppAssistantIntelligence(params: {
 
   const effectiveCategories = getEffectiveExpenseCategoryPreferences(settings, expenses);
 
+  // Build 6-month trend for intelligent month-over-month reasoning
+  const monthBuckets = new Map<string, { income: number; expenses: number }>();
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    monthBuckets.set(key, { income: 0, expenses: 0 });
+  }
+  for (const inc of incomes) {
+    const mKey = (inc.date || '').slice(0, 7);
+    const b = monthBuckets.get(mKey);
+    if (b) b.income = round2(b.income + (Number(inc.grossAmount) || 0));
+  }
+  for (const exp of standaloneExpenses) {
+    if (exp.vaultAction === 'credit') continue;
+    const mKey = (exp.date || '').slice(0, 7);
+    const b = monthBuckets.get(mKey);
+    if (b) b.expenses = round2(b.expenses + (Number(exp.amount) || 0));
+  }
+  const monthlyTrend = Array.from(monthBuckets.entries()).map(([month, v]) => ({
+    month,
+    income: v.income,
+    expenses: v.expenses,
+    net: round2(v.income - v.expenses),
+  }));
+
+  let vaultEarnedTotal = 0;
+  let vaultDeployedTotal = 0;
+  for (const exp of standaloneExpenses) {
+    if (exp.vaultAction === 'debit') {
+      vaultDeployedTotal = round2(vaultDeployedTotal + (Number(exp.amount) || 0));
+    } else if (exp.vaultAction === 'credit') {
+      if (
+        (exp.recipient || '').toLowerCase().startsWith('earnings') ||
+        (exp.notes || '').toLowerCase().includes('earnings')
+      ) {
+        vaultEarnedTotal = round2(vaultEarnedTotal + (Number(exp.amount) || 0));
+      }
+    }
+  }
+
   const aiContext = {
     currency,
+    fxRateSource: settings.fxRateSource === 'bog' ? 'Bank of Ghana' : 'Live Market',
     currentQuarter,
     today: formatDateDDMMYYYY(todayStr),
     activeScreen: activeTab,
@@ -623,10 +664,25 @@ export function buildAppAssistantIntelligence(params: {
       recent30DayIncome,
       recent30DayExpenses,
       savingsRatePercent,
+      vaultDeployedTotal,
+      vaultEarnedTotal,
       incomeCount: incomes.length,
       expenseCount: standaloneExpenses.length,
       transferCount: transfers.length,
       activeBudgetsCount: evaluatedBudgets.length,
+    },
+    monthlyTrend,
+    appWorkflowGuide: {
+      fxRates:
+        'Change automatic FX provider (Bank of Ghana or Live Market) in Settings under Automatic FX Rate Source. On any foreign-currency account, transfer, income, or expense, switch between Auto and Custom Rate to enter your exact forex dealing rate.',
+      analytics:
+        'Open Analytics and use the quick-jump bar or Expand All to view Financial Summary, Key Metrics, Budgets and Goals, Multi-Currency FX Exposure, Allocation Pie, Accounts, MoM Trends, Categories, Recipients, Vaults, Income Sources, Recurring Patterns, Timeline, and Transactions.',
+      savingsVaults:
+        'Open Accounts to view Savings Vaults, debit funds to a cause, or credit returns and interest earnings (single or group credit).',
+      budgets:
+        'Open Budgets to create or review spending limits and savings goals with automatic alerts.',
+      iconsAndCategories:
+        'Open Settings to edit expense categories, subcategories, income sources, origins, colors, and categorized icons.',
     },
     accounts: accountBalances.slice(0, 14),
     budgets: evaluatedBudgets.slice(0, 10).map((b) => ({
@@ -944,6 +1000,220 @@ export function extractQueryMatchedRecords(
   };
 }
 
+const IN_APP_DOMAIN_KEYWORDS = [
+  'income',
+  'expense',
+  'spend',
+  'spent',
+  'spending',
+  'cost',
+  'pay',
+  'paid',
+  'payment',
+  'bill',
+  'salary',
+  'earn',
+  'earning',
+  'earnings',
+  'interest',
+  'save',
+  'saving',
+  'savings',
+  'vault',
+  'vaults',
+  'account',
+  'accounts',
+  'balance',
+  'balances',
+  'cash',
+  'liquidity',
+  'budget',
+  'budgets',
+  'goal',
+  'goals',
+  'limit',
+  'transfer',
+  'transfers',
+  'deduction',
+  'deductions',
+  'allocation',
+  'quarter',
+  'q1',
+  'q2',
+  'q3',
+  'q4',
+  'month',
+  'monthly',
+  'week',
+  'weekly',
+  'today',
+  'year',
+  'date',
+  'filter',
+  'category',
+  'categories',
+  'subcategory',
+  'subcategories',
+  'recipient',
+  'merchant',
+  'vendor',
+  'source',
+  'origin',
+  'ledger',
+  'record',
+  'records',
+  'transaction',
+  'transactions',
+  'analytics',
+  'insight',
+  'insights',
+  'report',
+  'trend',
+  'trends',
+  'metric',
+  'metrics',
+  'runway',
+  'burn',
+  'ratio',
+  'net',
+  'gross',
+  'profit',
+  'loss',
+  'money',
+  'finance',
+  'financial',
+  'afford',
+  'buy',
+  'purchase',
+  'price',
+  'cut',
+  'reduce',
+  'optimize',
+  'fx',
+  'forex',
+  'currency',
+  'currencies',
+  'exchange',
+  'rate',
+  'rates',
+  'bog',
+  'bank of ghana',
+  'ghs',
+  'usd',
+  'eur',
+  'gbp',
+  'ngn',
+  'kes',
+  'zar',
+  'cad',
+  'aud',
+  'cedi',
+  'cedis',
+  'dollar',
+  'dollars',
+  'euro',
+  'pound',
+  'setting',
+  'settings',
+  'drive',
+  'import',
+  'export',
+  'csv',
+  'backup',
+  'biometric',
+  'passcode',
+  'lock',
+  'theme',
+  'icon',
+  'icons',
+  'color',
+  'recurring',
+  'occurrence',
+  'occurrences',
+  'pattern',
+  'patterns',
+  'subscription',
+  'habit',
+  'dashboard',
+  'overview',
+  'quick record',
+  'save n know',
+  'app',
+  'credit',
+  'debit',
+  'principal',
+  'bond',
+  'investment',
+  'invest',
+  'tax',
+  'tithe',
+  'giving',
+  'debt',
+  'loan',
+];
+
+const GREETING_PATTERNS =
+  /^(hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you|help|what can you do|who are you|capabilities)[\s!?.,]*$/i;
+
+/**
+ * Determines whether a natural-language user prompt falls outside Save N Know
+ * and the user's financial data context.
+ */
+export function isOutOfAppContextQuery(
+  query: string,
+  intel: AppAssistantIntelligence,
+  queryMatches?: QueryMatchedRecords
+): boolean {
+  const clean = (query || '').trim();
+  if (!clean) return false;
+  if (GREETING_PATTERNS.test(clean)) return false;
+
+  // If the query matched any real entity in the user's database, it is strictly in context
+  if (
+    queryMatches &&
+    (queryMatches.matchedExpenseCount > 0 ||
+      queryMatches.matchedIncomeCount > 0 ||
+      queryMatches.matchedAccounts.length > 0 ||
+      queryMatches.matchedBudgets.length > 0 ||
+      queryMatches.matchedTransferCount > 0)
+  ) {
+    return false;
+  }
+
+  const lower = clean.toLowerCase();
+
+  // Check if query mentions any known account name, category, subcategory, or budget name
+  for (const acc of intel.accountBalances) {
+    if (acc.name && acc.name.length >= 3 && lower.includes(acc.name.toLowerCase())) {
+      return false;
+    }
+  }
+  for (const cat of intel.topCategories) {
+    if (cat.category && cat.category.length >= 3 && lower.includes(cat.category.toLowerCase())) {
+      return false;
+    }
+  }
+  for (const b of intel.evaluatedBudgets) {
+    if (b.budget.name && b.budget.name.length >= 3 && lower.includes(b.budget.name.toLowerCase())) {
+      return false;
+    }
+  }
+
+  // Check in-app domain keywords (word-boundary safe for short tokens)
+  for (const kw of IN_APP_DOMAIN_KEYWORDS) {
+    if (kw.includes(' ')) {
+      if (lower.includes(kw)) return false;
+    } else if (kw.length <= 3) {
+      const re = new RegExp(`\\b${kw}\\b`, 'i');
+      if (re.test(lower)) return false;
+    } else if (lower.includes(kw)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
  * Deterministic local database agent fallback so the App Assistant always answers
  * accurately with live figures and guided actions even offline or without an API key.
@@ -953,9 +1223,215 @@ export function answerAppAssistantLocally(
   intel: AppAssistantIntelligence,
   actionableSuggestions: AgentRecordAction[],
   queryMatches?: QueryMatchedRecords
-): { reply: string; suggestions: AppAssistantAction[]; followUpPrompts?: string[] } {
-  const q = query.toLowerCase();
+): {
+  reply: string;
+  suggestions: AppAssistantAction[];
+  followUpPrompts?: string[];
+  outOfContext?: boolean;
+} {
+  const cleanQuery = (query || '').trim();
+  const q = cleanQuery.toLowerCase();
   const { totals, currency } = intel;
+
+  // 0a. Greeting / capability discovery
+  if (GREETING_PATTERNS.test(cleanQuery)) {
+    return {
+      reply: `I am your Save N Know assistant. Ask me in plain language about your balances, spending trends, affordability checks, savings vaults, budgets, FX rates, or where to find any report in the app.`,
+      suggestions: [],
+      followUpPrompts: intel.dynamicQuickPrompts.slice(0, 4),
+    };
+  }
+
+  // 0b. Strict Out-of-Context Guard
+  if (isOutOfAppContextQuery(cleanQuery, intel, queryMatches)) {
+    return {
+      reply:
+        'That request is outside the context of Save N Know and your financial records. I can only help with insights from your app data, including accounts, income, expenses, savings vaults, budgets, FX conversion rates, analytics trends, and how to use features in the app.',
+      suggestions: [],
+      outOfContext: true,
+    };
+  }
+
+  // 0c. Affordability / What-if spend reasoning (e.g. "Can I afford 500 for a laptop?")
+  if (
+    q.includes('afford') ||
+    (q.includes('can i') && (q.includes('spend') || q.includes('buy') || q.includes('pay'))) ||
+    q.includes('if i spend')
+  ) {
+    const amountMatch = cleanQuery.replace(/,/g, '').match(/(\d+(?:\.\d{1,2})?)/);
+    if (amountMatch) {
+      const plannedAmt = Number(amountMatch[1]);
+      if (Number.isFinite(plannedAmt) && plannedAmt > 0) {
+        const remainingOpCash = round2(totals.operatingCash - plannedAmt);
+        const monthlyBurn = totals.recent30DayExpenses;
+        const pctOfOpCash =
+          totals.operatingCash > 0
+            ? round2((plannedAmt / totals.operatingCash) * 100)
+            : 100;
+        let verdict = '';
+        if (remainingOpCash < 0) {
+          verdict = `Not from operating cash alone. Spending ${formatAmount(
+            plannedAmt,
+            currency
+          )} exceeds your current operating cash of ${formatAmount(
+            totals.operatingCash,
+            currency
+          )} by ${formatAmount(Math.abs(remainingOpCash), currency)}. Your savings vaults hold ${formatAmount(
+            totals.savingsVaults,
+            currency
+          )} if you intend to draw from savings.`;
+        } else if (pctOfOpCash >= 50) {
+          verdict = `Possible, but use caution. Spending ${formatAmount(
+            plannedAmt,
+            currency
+          )} uses ${pctOfOpCash}% of your operating cash, leaving ${formatAmount(
+            remainingOpCash,
+            currency
+          )} (against ${formatAmount(monthlyBurn, currency)} in 30-day expenses).`;
+        } else {
+          verdict = `Yes, your operating cash covers it. After spending ${formatAmount(
+            plannedAmt,
+            currency
+          )}, you would still have ${formatAmount(
+            remainingOpCash,
+            currency
+          )} in operating accounts and ${formatAmount(
+            totals.savingsVaults,
+            currency
+          )} in savings vaults.`;
+        }
+        return {
+          reply: verdict,
+          suggestions: [
+            {
+              id: `local_afford_acc_${Date.now()}`,
+              kind: 'navigate',
+              targetTab: 'accounts',
+              title: 'Inspect Account Balances',
+              summary: `Operating cash: ${formatAmount(totals.operatingCash, currency)}`,
+              reason: 'Verify which account will fund this spend',
+              actionLabel: 'Open Accounts',
+            },
+            {
+              id: `local_afford_bgt_${Date.now()}`,
+              kind: 'navigate',
+              targetTab: 'budgets',
+              title: 'Check Budget Headroom',
+              summary: `${totals.activeBudgetsCount} active trackers`,
+              reason: 'Confirm this spend fits your limits',
+              actionLabel: 'Open Budgets',
+            },
+          ],
+          followUpPrompts: intel.dynamicQuickPrompts.slice(0, 4),
+        };
+      }
+    }
+  }
+
+  // 0d. FX / Currency / Bank of Ghana guidance
+  if (
+    q.includes('fx') ||
+    q.includes('forex') ||
+    q.includes('exchange') ||
+    q.includes('bank of ghana') ||
+    /\bbog\b/i.test(cleanQuery) ||
+    q.includes('currency') ||
+    q.includes('conversion')
+  ) {
+    const activeProvider = String(intel.aiContext.fxRateSource || 'Live Market');
+    const foreignAccounts = intel.accountBalances.filter(
+      (a) => a.currency.toUpperCase() !== currency.toUpperCase()
+    );
+    const foreignSummary =
+      foreignAccounts.length > 0
+        ? ` Foreign-currency accounts detected: ${foreignAccounts
+            .slice(0, 4)
+            .map((a) => `${a.name} (${formatAmount(a.nativeBalance, a.currency)})`)
+            .join(', ')}.`
+        : ' All current accounts use your base currency.';
+
+    return {
+      reply: `Your base currency is ${currency} and your automatic FX provider is set to ${activeProvider}.${foreignSummary} To switch between Bank of Ghana and Live Market rates, open Settings. On any foreign-currency account, transfer, income, or expense, toggle Custom Rate to enter your own forex dealing rate.`,
+      suggestions: [
+        {
+          id: `local_fx_settings_${Date.now()}`,
+          kind: 'navigate',
+          targetTab: 'settings',
+          title: 'Configure FX Rate Source',
+          summary: `Active: ${activeProvider} (${currency})`,
+          reason: 'Switch between Bank of Ghana and Live Market',
+          actionLabel: 'Open Settings',
+        },
+        {
+          id: `local_fx_analytics_${Date.now()}`,
+          kind: 'navigate',
+          targetTab: 'analytics',
+          title: 'View FX Exposure',
+          summary: 'Balances and live rates per currency',
+          reason: 'Inspect multi-currency liquidity in Analytics',
+          actionLabel: 'Open Analytics',
+        },
+      ],
+      followUpPrompts: intel.dynamicQuickPrompts.slice(0, 4),
+    };
+  }
+
+  // 0e. Strategic optimization, savings cuts, runway, and health analysis
+  if (
+    q.includes('optimize') ||
+    q.includes('cut') ||
+    q.includes('reduce') ||
+    q.includes('save more') ||
+    q.includes('runway') ||
+    q.includes('health') ||
+    q.includes('net worth') ||
+    q.includes('cash flow') ||
+    q.includes('trend')
+  ) {
+    const net30 = round2(totals.recent30DayIncome - totals.recent30DayExpenses);
+    const runwayMonths =
+      totals.recent30DayExpenses > 0
+        ? round2(totals.operatingCash / totals.recent30DayExpenses)
+        : null;
+    const topCat = intel.topCategories[0];
+    const trimTip = topCat
+      ? ` Trimming ${topCat.category} (${formatAmount(topCat.amount, currency)}, ${
+          topCat.sharePercent
+        }% of spend) by 15% would free roughly ${formatAmount(
+          round2(topCat.amount * 0.15),
+          currency
+        )}.`
+      : '';
+    const runwayText =
+      runwayMonths !== null
+        ? ` Operating cash covers about ${runwayMonths} months at your current 30-day spend pace.`
+        : '';
+
+    return {
+      reply: `30-day net cash flow is ${net30 >= 0 ? '+' : ''}${formatAmount(
+        net30,
+        currency
+      )} (income ${formatAmount(totals.recent30DayIncome, currency)} vs expenses ${formatAmount(
+        totals.recent30DayExpenses,
+        currency
+      )}). Total balance is ${formatAmount(
+        totals.totalBalance,
+        currency
+      )} with a ${totals.savingsRatePercent}% savings rate.${runwayText}${trimTip} Open Analytics for full Month-over-Month trends and Key Metrics.`,
+      suggestions: [
+        {
+          id: `local_opt_analytics_${Date.now()}`,
+          kind: 'navigate',
+          targetTab: 'analytics',
+          title: 'Open Analytics and Trends',
+          summary: 'Inspect Key Metrics, MoM Trends, and Budgets',
+          reason: 'Deep financial health analysis',
+          actionLabel: 'Open Analytics',
+        },
+      ],
+      followUpPrompts: intel.dynamicQuickPrompts.slice(0, 4),
+    };
+  }
 
   // 0. Direct entity or record lookup when user asks about a specific merchant, category, account, or budget
   if (queryMatches && queryMatches.keywords.length > 0) {

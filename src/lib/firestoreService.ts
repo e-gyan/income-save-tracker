@@ -378,6 +378,7 @@ export async function fetchUserSettings(userId: string): Promise<UserSettings> {
         userId,
         currency: data.currency || 'GHS',
         totalsCurrencyMode: data.totalsCurrencyMode === 'original' ? 'original' : 'base',
+        fxRateSource: data.fxRateSource === 'bog' ? 'bog' : 'market',
         themeMode: resolvedThemeMode,
         colorTheme: resolvedColorTheme,
         accountingFigureColorsEnabled: resolvedAccountingEnabled,
@@ -456,6 +457,7 @@ export async function fetchUserSettings(userId: string): Promise<UserSettings> {
       return {
         ...local,
         totalsCurrencyMode: local.totalsCurrencyMode === 'original' ? 'original' : 'base',
+        fxRateSource: local.fxRateSource === 'bog' ? 'bog' : 'market',
         themeMode: local.themeMode || getPersistedThemeMode(),
         colorTheme: local.colorTheme || getPersistedColorTheme(),
         accountingFigureColorsEnabled:
@@ -524,6 +526,7 @@ export async function saveUserSettings(userId: string, settings: UserSettings): 
       userId,
       currency: settings.currency,
       totalsCurrencyMode: settings.totalsCurrencyMode === 'original' ? 'original' : 'base',
+      fxRateSource: settings.fxRateSource === 'bog' ? 'bog' : 'market',
       themeMode: resolvedThemeMode,
       colorTheme: resolvedColorTheme,
       accountingFigureColorsEnabled: resolvedAccountingEnabled,

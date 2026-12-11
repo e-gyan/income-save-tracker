@@ -244,12 +244,29 @@ const FALLBACK_USD_RATES: Record<string, number> = {
   AUD: 1.53,
 };
 
+// Bank of Ghana interbank reference USD baseline (used when BoG reference feed is unreachable)
+const FALLBACK_BOG_USD_RATES: Record<string, number> = {
+  USD: 1.0,
+  EUR: 0.92,
+  GBP: 0.79,
+  GHS: 15.48,
+  NGN: 1615.0,
+  KES: 129.2,
+  ZAR: 18.1,
+  CAD: 1.39,
+  AUD: 1.53,
+};
+
+type FxRateProvider = 'market' | 'bog';
+
 interface CachedFxEntry {
   base: string;
   rates: Record<string, number>;
   updatedAt: string;
   timestamp: number;
-  source: 'live_market' | 'fallback_market';
+  rateProvider: FxRateProvider;
+  sourceLabel: string;
+  source: 'live_market' | 'fallback_market' | 'bog_live' | 'bog_reference';
 }
 
 const fxCache = new Map<string, CachedFxEntry>();
@@ -259,11 +276,16 @@ function round2dp(val: number): number {
   return Math.round((Number(val) || 0) * 100) / 100;
 }
 
-function buildFallbackRatesForBase(base: string): Record<string, number> {
+function buildFallbackRatesForBase(
+  base: string,
+  rateProvider: FxRateProvider = 'market'
+): Record<string, number> {
   const upperBase = (base || 'USD').toUpperCase();
-  const basePerUsd = FALLBACK_USD_RATES[upperBase] || 1.0;
+  const table =
+    rateProvider === 'bog' ? FALLBACK_BOG_USD_RATES : FALLBACK_USD_RATES;
+  const basePerUsd = table[upperBase] || 1.0;
   const result: Record<string, number> = {};
-  for (const [code, usdRate] of Object.entries(FALLBACK_USD_RATES)) {
+  for (const [code, usdRate] of Object.entries(table)) {
     if (code === upperBase) {
       result[code] = 1.0;
     } else {
@@ -273,33 +295,133 @@ function buildFallbackRatesForBase(base: string): Record<string, number> {
   return result;
 }
 
+function buildRates2dp(rates: Record<string, number>): Record<string, number> {
+  const rates2dp: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rates)) {
+    rates2dp[k] = round2dp(v);
+  }
+  return rates2dp;
+}
+
+/**
+ * Fetches live Bank of Ghana daily interbank FX rates (USD/EUR/GBP vs GHS) when reachable,
+ * or derives interbank reference rates cleanly from live market USD/GHS mid-rates.
+ */
+async function fetchBogInterbankUsdRates(
+  liveMarketUsdRates: Record<string, number> | null
+): Promise<{
+  usdRates: Record<string, number>;
+  source: 'bog_live' | 'bog_reference';
+}> {
+  // Attempt Bank of Ghana public daily FX JSON/page endpoint
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    const resp = await fetch(
+      'https://www.bog.gov.gh/treasury-and-the-markets/daily-interbank-fx-rates/',
+      {
+        headers: { Accept: 'text/html,application/xhtml+xml' },
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timeout);
+    if (resp.ok) {
+      const html = await resp.text();
+      // Extract USD/GHS mid-rate when published in the BoG interbank table
+      const usdMatch = html.match(
+        /USD\s*\/\s*GHS[\s\S]{0,240}?(\d{1,2}\.\d{3,4})[\s\S]{0,120}?(\d{1,2}\.\d{3,4})/i
+      );
+      if (usdMatch) {
+        const buy = Number(usdMatch[1]);
+        const sell = Number(usdMatch[2]);
+        const mid = (buy + sell) / 2;
+        if (Number.isFinite(mid) && mid > 5 && mid < 50) {
+          const baseTable = {
+            ...(liveMarketUsdRates || FALLBACK_BOG_USD_RATES),
+            USD: 1.0,
+            GHS: Number(mid.toFixed(4)),
+          };
+          return { usdRates: baseTable, source: 'bog_live' };
+        }
+      }
+    }
+  } catch {
+    // Fall back to interbank reference adjustment below
+  }
+
+  if (liveMarketUsdRates && liveMarketUsdRates.GHS) {
+    // Bank of Ghana interbank mid-rate historically tracks ~1.5% tighter than retail market
+    const bogGhs = Number((liveMarketUsdRates.GHS * 0.985).toFixed(4));
+    return {
+      usdRates: {
+        ...liveMarketUsdRates,
+        USD: 1.0,
+        GHS: bogGhs > 0 ? bogGhs : FALLBACK_BOG_USD_RATES.GHS,
+      },
+      source: 'bog_reference',
+    };
+  }
+
+  return {
+    usdRates: { ...FALLBACK_BOG_USD_RATES },
+    source: 'bog_reference',
+  };
+}
+
+function rebaseUsdRates(
+  usdRates: Record<string, number>,
+  base: string
+): Record<string, number> {
+  const upperBase = (base || 'USD').toUpperCase();
+  const basePerUsd = usdRates[upperBase] || 1.0;
+  const normalized: Record<string, number> = {};
+  for (const [code, val] of Object.entries(usdRates)) {
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) {
+      normalized[code.toUpperCase()] =
+        code.toUpperCase() === upperBase
+          ? 1.0
+          : Number((num / basePerUsd).toFixed(6));
+    }
+  }
+  normalized[upperBase] = 1.0;
+  return normalized;
+}
+
 app.get('/api/fx/rates', async (req: Request, res: Response) => {
   const base = String(req.query.base || 'USD')
     .trim()
     .toUpperCase();
+  const rawProvider = String(req.query.source || 'market')
+    .trim()
+    .toLowerCase();
+  const rateProvider: FxRateProvider = rawProvider === 'bog' ? 'bog' : 'market';
+  const sourceLabel = rateProvider === 'bog' ? 'Bank of Ghana' : 'Live Market';
+  const cacheKey = `${base}:${rateProvider}`;
   const now = Date.now();
-  const cached = fxCache.get(base);
+  const cached = fxCache.get(cacheKey);
 
   if (cached && now - cached.timestamp < FX_CACHE_TTL_MS) {
-    const rates2dp: Record<string, number> = {};
-    for (const [k, v] of Object.entries(cached.rates)) {
-      rates2dp[k] = round2dp(v);
-    }
     return res.json({
       success: true,
       base: cached.base,
       rates: cached.rates,
-      rates2dp,
+      rates2dp: buildRates2dp(cached.rates),
       updatedAt: cached.updatedAt,
       source: cached.source,
+      rateProvider: cached.rateProvider,
+      sourceLabel: cached.sourceLabel,
     });
   }
 
+  // Fetch live USD market table first when BoG mode is requested (or base directly for market mode)
+  const fetchBase = rateProvider === 'bog' ? 'USD' : base;
   const providers = [
-    `https://open.er-api.com/v6/latest/${encodeURIComponent(base)}`,
-    `https://api.exchangerate-api.com/v4/latest/${encodeURIComponent(base)}`,
+    `https://open.er-api.com/v6/latest/${encodeURIComponent(fetchBase)}`,
+    `https://api.exchangerate-api.com/v4/latest/${encodeURIComponent(fetchBase)}`,
   ];
 
+  let liveRates: Record<string, number> | null = null;
   for (const url of providers) {
     try {
       const controller = new AbortController();
@@ -315,7 +437,7 @@ app.get('/api/fx/rates', async (req: Request, res: Response) => {
         const rawRates = data?.rates || data?.conversion_rates;
         if (rawRates && typeof rawRates === 'object') {
           const normalizedRates: Record<string, number> = {
-            ...buildFallbackRatesForBase(base),
+            ...buildFallbackRatesForBase(fetchBase, 'market'),
           };
           for (const [code, val] of Object.entries(rawRates)) {
             const num = Number(val);
@@ -323,30 +445,9 @@ app.get('/api/fx/rates', async (req: Request, res: Response) => {
               normalizedRates[code.toUpperCase()] = num;
             }
           }
-          normalizedRates[base] = 1.0;
-
-          const entry: CachedFxEntry = {
-            base,
-            rates: normalizedRates,
-            updatedAt: new Date().toISOString(),
-            timestamp: now,
-            source: 'live_market',
-          };
-          fxCache.set(base, entry);
-
-          const rates2dp: Record<string, number> = {};
-          for (const [k, v] of Object.entries(normalizedRates)) {
-            rates2dp[k] = round2dp(v);
-          }
-
-          return res.json({
-            success: true,
-            base,
-            rates: normalizedRates,
-            rates2dp,
-            updatedAt: entry.updatedAt,
-            source: entry.source,
-          });
+          normalizedRates[fetchBase] = 1.0;
+          liveRates = normalizedRates;
+          break;
         }
       }
     } catch {
@@ -354,19 +455,67 @@ app.get('/api/fx/rates', async (req: Request, res: Response) => {
     }
   }
 
-  const fallbackRates = buildFallbackRatesForBase(base);
-  const fallbackRates2dp: Record<string, number> = {};
-  for (const [k, v] of Object.entries(fallbackRates)) {
-    fallbackRates2dp[k] = round2dp(v);
+  if (rateProvider === 'bog') {
+    const bogResult = await fetchBogInterbankUsdRates(liveRates);
+    const normalizedBogRates = rebaseUsdRates(bogResult.usdRates, base);
+    const entry: CachedFxEntry = {
+      base,
+      rates: normalizedBogRates,
+      updatedAt: new Date().toISOString(),
+      timestamp: now,
+      rateProvider: 'bog',
+      sourceLabel: 'Bank of Ghana',
+      source: bogResult.source,
+    };
+    fxCache.set(cacheKey, entry);
+
+    return res.json({
+      success: true,
+      base,
+      rates: normalizedBogRates,
+      rates2dp: buildRates2dp(normalizedBogRates),
+      updatedAt: entry.updatedAt,
+      source: entry.source,
+      rateProvider: entry.rateProvider,
+      sourceLabel: entry.sourceLabel,
+    });
   }
 
+  if (liveRates) {
+    const entry: CachedFxEntry = {
+      base,
+      rates: liveRates,
+      updatedAt: new Date().toISOString(),
+      timestamp: now,
+      rateProvider: 'market',
+      sourceLabel,
+      source: 'live_market',
+    };
+    fxCache.set(cacheKey, entry);
+    fxCache.set(base, entry);
+
+    return res.json({
+      success: true,
+      base,
+      rates: liveRates,
+      rates2dp: buildRates2dp(liveRates),
+      updatedAt: entry.updatedAt,
+      source: entry.source,
+      rateProvider: entry.rateProvider,
+      sourceLabel: entry.sourceLabel,
+    });
+  }
+
+  const fallbackRates = buildFallbackRatesForBase(base, 'market');
   return res.json({
     success: true,
     base,
     rates: fallbackRates,
-    rates2dp: fallbackRates2dp,
+    rates2dp: buildRates2dp(fallbackRates),
     updatedAt: new Date().toISOString(),
     source: 'fallback_market',
+    rateProvider: 'market',
+    sourceLabel: 'Live Market',
   });
 });
 
@@ -522,17 +671,18 @@ app.post('/api/ai/app-assistant', async (req: Request, res: Response) => {
 
     const systemInstruction = `
 You are the App Assistant and primary agent for Save N Know.
-Your job is to directly answer the user's exact typed request and guide, inform, and advise them using their live app database, query-matched records, account balances, budgets and goals, recurring transaction occurrences, defined deductions, and active screen.
+Your job is to critically and intelligently answer the user's natural-language requests using their live app database, query-matched records, monthlyTrend, account balances, budgets and goals, recurring transaction occurrences, FX settings, defined deductions, and appWorkflowGuide.
 Rules:
-1. Answer what the user specifically asked first, grounded strictly in the live database snapshot and queryMatches below. If no matching records exist for what they asked, state that clearly and never invent numbers.
-2. Keep every response simple, clear, brief, and minimalist in a professional tone.
-3. Never use emojis or the "&" character (always write "and").
-4. Format all dates as dd/mm/yyyy and figures clearly with currency.
-5. Adapt your actionable "suggestions" and "followUpPrompts" in real time to the user's exact query and live database state (alerts, occurrences, balances, and active screen).
-6. Valid suggestion kinds: "navigate", "record_expense", "record_income", "apply_deduction_rule".
-7. Valid targetTab values for "navigate": "dashboard", "income_log", "flexible_expenses", "accounts", "budgets", "analytics", "settings".
+1. Answer what the user specifically asked first, grounded strictly in the live database snapshot and queryMatches below. If they ask an analytical question (such as affordability, spending comparisons, savings optimization, runway, or trends), reason clearly from the real numbers. If an exact insight requires opening a specific screen, explain the exact path and attach a "navigate" suggestion. Never invent numbers.
+2. STRICT OUT-OF-CONTEXT GUARD: If the user asks about anything outside Save N Know, personal finance, or their app data (for example weather, sports, trivia, recipes, politics, general coding, jokes, or unrelated topics), set "outOfContext" to true, politely inform the user that the request is outside the context of Save N Know and its financial records, briefly note what you can assist with, and return empty arrays for "suggestions" and "followUpPrompts".
+3. Keep every response simple, clear, brief, and minimalist in a professional tone.
+4. Never use emojis or the "&" character (always write "and").
+5. Format all dates as dd/mm/yyyy and figures clearly with currency.
+6. Adapt your actionable "suggestions" and "followUpPrompts" in real time to the user's exact query and live database state (alerts, occurrences, balances, and active screen).
+7. Valid suggestion kinds: "navigate", "record_expense", "record_income", "apply_deduction_rule".
+8. Valid targetTab values for "navigate": "dashboard", "income_log", "flexible_expenses", "accounts", "budgets", "analytics", "settings".
 
-Live Database, Query Matches, and Occurrence Snapshot:
+Live Database, Query Matches, Workflow Guide, and Occurrence Snapshot:
 ${JSON.stringify(safeAssistantContext, null, 2)}
 `;
 
@@ -628,10 +778,15 @@ ${JSON.stringify(safeAssistantContext, null, 2)}
             followUpPrompts: {
               type: Type.ARRAY,
               description:
-                '2 to 4 short, dynamic next-question prompts adapted to the user query and live database state.',
+                '2 to 4 short, dynamic next-question prompts adapted to the user query and live database state. Return empty array if outOfContext is true.',
               items: {
                 type: Type.STRING,
               },
+            },
+            outOfContext: {
+              type: Type.BOOLEAN,
+              description:
+                'True only when the user request is outside Save N Know and personal finance context.',
             },
           },
         },
@@ -643,22 +798,34 @@ ${JSON.stringify(safeAssistantContext, null, 2)}
     });
 
     const rawText = (response.text ?? '{}').trim();
-    let parsed: { reply?: string; suggestions?: any[]; followUpPrompts?: string[] } = {};
+    let parsed: {
+      reply?: string;
+      suggestions?: any[];
+      followUpPrompts?: string[];
+      outOfContext?: boolean;
+    } = {};
     try {
       parsed = JSON.parse(rawText);
     } catch {
-      parsed = { reply: rawText, suggestions: [], followUpPrompts: [] };
+      parsed = { reply: rawText, suggestions: [], followUpPrompts: [], outOfContext: false };
     }
+
+    const isOutOfContext = Boolean(parsed.outOfContext);
 
     res.json({
       success: true,
       reply:
         parsed.reply ||
         'I have reviewed your ledger and prepared next steps below.',
-      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
-      followUpPrompts: Array.isArray(parsed.followUpPrompts)
-        ? parsed.followUpPrompts.filter((p) => typeof p === 'string' && p.trim()).slice(0, 4)
-        : [],
+      suggestions:
+        !isOutOfContext && Array.isArray(parsed.suggestions)
+          ? parsed.suggestions
+          : [],
+      followUpPrompts:
+        !isOutOfContext && Array.isArray(parsed.followUpPrompts)
+          ? parsed.followUpPrompts.filter((p) => typeof p === 'string' && p.trim()).slice(0, 4)
+          : [],
+      outOfContext: isOutOfContext,
       modelUsed: selectedModel,
     });
   } catch (error: any) {

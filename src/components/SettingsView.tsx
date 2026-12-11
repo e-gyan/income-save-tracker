@@ -9,6 +9,7 @@ import {
   AccountTransfer,
   ThemeMode,
   TotalsCurrencyMode,
+  FxRateSource,
   AppColorTheme,
   ExpenseCategoryPreference,
 } from '../types/finance.ts';
@@ -210,6 +211,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [currency, setCurrency] = useState(settings.currency || 'USD');
   const [totalsCurrencyMode, setTotalsCurrencyMode] =
     useState<TotalsCurrencyMode>(settings.totalsCurrencyMode || 'base');
+  const [fxRateSource, setFxRateSource] = useState<FxRateSource>(
+    settings.fxRateSource === 'bog' ? 'bog' : 'market'
+  );
   const [themeMode, setThemeMode] = useState<ThemeMode>(settings.themeMode || 'light');
   const [colorTheme, setColorTheme] = useState<AppColorTheme>(
     settings.colorTheme || 'emerald'
@@ -427,6 +431,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     setCurrency(settings.currency || 'USD');
     setTotalsCurrencyMode(settings.totalsCurrencyMode || 'base');
+    setFxRateSource(settings.fxRateSource === 'bog' ? 'bog' : 'market');
     setThemeMode(settings.themeMode || 'light');
     setColorTheme(settings.colorTheme || 'emerald');
     setAccountingFiguresEnabled(settings.accountingFigureColorsEnabled !== false);
@@ -532,6 +537,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       ...settings,
       currency,
       totalsCurrencyMode,
+      fxRateSource,
       themeMode,
       colorTheme,
       accountingFigureColorsEnabled: accountingFiguresEnabled,
@@ -609,6 +615,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleTotalsCurrencyModeChange = async (nextMode: TotalsCurrencyMode) => {
     setTotalsCurrencyMode(nextMode);
     await persistUpdates({ totalsCurrencyMode: nextMode });
+  };
+
+  const handleFxRateSourceChange = async (nextSource: FxRateSource) => {
+    setFxRateSource(nextSource);
+    await persistUpdates({ fxRateSource: nextSource });
   };
 
   const handleDownloadSampleCsv = () => {
@@ -1773,6 +1784,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       ...settings,
       currency,
       totalsCurrencyMode,
+      fxRateSource,
       themeMode,
       colorTheme,
       accountingFigureColorsEnabled: accountingFiguresEnabled,
@@ -1920,6 +1932,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       ...settings,
       currency,
       totalsCurrencyMode,
+      fxRateSource,
       themeMode,
       colorTheme,
       accountingFigureColorsEnabled: accountingFiguresEnabled,
@@ -2113,8 +2126,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <p className="mt-1 text-[11px] text-slate-500">
               {totalsCurrencyMode === 'original'
-                ? 'Shows totals in each account’s original currency with real-time market conversion.'
-                : `Consolidates all totals into ${currency} using real-time market rates.`}
+                ? 'Shows totals in each account’s original currency with live rate conversion.'
+                : `Consolidates all totals into ${currency} using your active FX rate source.`}
+            </p>
+          </div>
+
+          {/* Automatic FX Rate Provider */}
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Automatic FX Rate Source
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => handleFxRateSourceChange('market')}
+                className={`rounded-md py-1.5 px-2.5 text-xs font-semibold transition-colors ${
+                  fxRateSource === 'market'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Live Market
+              </button>
+              <button
+                type="button"
+                onClick={() => handleFxRateSourceChange('bog')}
+                className={`rounded-md py-1.5 px-2.5 text-xs font-semibold transition-colors ${
+                  fxRateSource === 'bog'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Bank of Ghana
+              </button>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              {fxRateSource === 'bog'
+                ? 'Defaults foreign currency conversions to Bank of Ghana reference rates. You can still enter a custom rate on any forex transaction.'
+                : 'Defaults foreign currency conversions to global live market rates. You can still enter a custom rate on any forex transaction.'}
             </p>
           </div>
         </div>

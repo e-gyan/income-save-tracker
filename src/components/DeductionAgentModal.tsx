@@ -33,6 +33,7 @@ interface ChatMessage {
   content: string;
   timestamp: string;
   suggestions?: AppAssistantAction[];
+  outOfContext?: boolean;
 }
 
 interface DeductionAgentModalProps {
@@ -474,7 +475,12 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
               })
           : [];
 
-        if (Array.isArray(data.followUpPrompts) && data.followUpPrompts.length > 0) {
+        const isOutOfContext = Boolean(data.outOfContext);
+        if (
+          !isOutOfContext &&
+          Array.isArray(data.followUpPrompts) &&
+          data.followUpPrompts.length > 0
+        ) {
           setAiFollowUpPrompts(
             data.followUpPrompts
               .map((p: string) => String(p).replace(/\s*&\s*/g, ' and ').trim())
@@ -493,7 +499,8 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
               hour: '2-digit',
               minute: '2-digit',
             }),
-            suggestions: mappedSuggestions,
+            suggestions: isOutOfContext ? [] : mappedSuggestions,
+            outOfContext: isOutOfContext,
           },
         ]);
       } else {
@@ -503,7 +510,11 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
           actionableSuggestions,
           queryMatches
         );
-        if (local.followUpPrompts && local.followUpPrompts.length > 0) {
+        if (
+          !local.outOfContext &&
+          local.followUpPrompts &&
+          local.followUpPrompts.length > 0
+        ) {
           setAiFollowUpPrompts(local.followUpPrompts);
         }
         setMessages((prev) => [
@@ -516,7 +527,8 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
               hour: '2-digit',
               minute: '2-digit',
             }),
-            suggestions: local.suggestions,
+            suggestions: local.outOfContext ? [] : local.suggestions,
+            outOfContext: Boolean(local.outOfContext),
           },
         ]);
       }
@@ -527,7 +539,11 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
         actionableSuggestions,
         queryMatches
       );
-      if (local.followUpPrompts && local.followUpPrompts.length > 0) {
+      if (
+        !local.outOfContext &&
+        local.followUpPrompts &&
+        local.followUpPrompts.length > 0
+      ) {
         setAiFollowUpPrompts(local.followUpPrompts);
       }
       setMessages((prev) => [
@@ -540,7 +556,8 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
             hour: '2-digit',
             minute: '2-digit',
           }),
-          suggestions: local.suggestions,
+          suggestions: local.outOfContext ? [] : local.suggestions,
+          outOfContext: Boolean(local.outOfContext),
         },
       ]);
     } finally {
@@ -723,9 +740,16 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
                     className={`max-w-[90%] sm:max-w-[85%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed break-words ${
                       msg.role === 'user'
                         ? 'bg-slate-900 text-white'
-                        : 'border border-slate-200 bg-white text-slate-800 shadow-2xs'
+                        : msg.outOfContext
+                          ? 'border border-amber-200 bg-amber-50/70 text-slate-800'
+                          : 'border border-slate-200 bg-white text-slate-800 shadow-2xs'
                     }`}
                   >
+                    {msg.outOfContext && (
+                      <div className="mb-1.5 inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        Outside App Context
+                      </div>
+                    )}
                     <p className="whitespace-pre-wrap break-words">{msg.content}</p>
 
                     {msg.suggestions && msg.suggestions.length > 0 && (
@@ -806,7 +830,7 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Ask about balances, budgets, occurrences, or how to do something..."
+                  placeholder="Ask naturally about your finances, trends, FX rates, or how to find any insight..."
                   className="flex-1 min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
                 />
                 <button

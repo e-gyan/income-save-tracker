@@ -10,6 +10,7 @@ rules_version = '2';
 //   - userId: string (required, immutable, == userId)
 //   - currency: string (required, <= 10 chars)
 //   - totalsCurrencyMode: string (optional, <= 20 chars)
+//   - fxRateSource: string (optional, 'market' | 'bog')
 //   - themeMode: string (optional, <= 30 chars)
 //   - colorTheme: string (optional, <= 50 chars)
 //   - accountingFigureColorsEnabled: bool (optional)
@@ -121,6 +122,7 @@ service cloud.firestore {
                'userId',
                'currency',
                'totalsCurrencyMode',
+               'fxRateSource',
                'themeMode',
                'colorTheme',
                'accountingFigureColorsEnabled',
@@ -152,6 +154,7 @@ service cloud.firestore {
              data.userId == userId &&
              data.currency is string && data.currency.size() <= 10 &&
              (!('totalsCurrencyMode' in data) || (data.totalsCurrencyMode is string && data.totalsCurrencyMode.size() <= 20)) &&
+             (!('fxRateSource' in data) || (data.fxRateSource is string && data.fxRateSource in ['market', 'bog'])) &&
              (!('themeMode' in data) || (data.themeMode is string && data.themeMode.size() <= 30)) &&
              (!('colorTheme' in data) || (data.colorTheme is string && data.colorTheme.size() <= 50)) &&
              (!('accountingFigureColorsEnabled' in data) || (data.accountingFigureColorsEnabled is bool)) &&

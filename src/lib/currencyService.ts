@@ -1,6 +1,8 @@
+import { FxRateSource } from '../types/finance.ts';
+
 /**
- * Real-Time Currency Conversion & Market Rate Synchronization Service
- * Ensures all exchange rate conversions and monetary figures adhere to 2-point floating precision.
+ * Real-Time Currency Conversion and Rate Synchronization Service
+ * Supports Live Market and Bank of Ghana reference rates plus custom per-transaction overrides.
  */
 
 export const SUPPORTED_CURRENCIES = [
@@ -17,6 +19,10 @@ export const SUPPORTED_CURRENCIES = [
 
 export type SupportedCurrency = (typeof SUPPORTED_CURRENCIES)[number];
 
+export function getFxSourceLabel(source?: FxRateSource | string): string {
+  return source === 'bog' ? 'Bank of Ghana' : 'Live Market';
+}
+
 /**
  * Baseline USD rates used immediately before async market sync completes.
  */
@@ -32,16 +38,30 @@ const DEFAULT_USD_MARKET_RATES: Record<string, number> = {
   AUD: 1.53,
 };
 
+const DEFAULT_USD_BOG_RATES: Record<string, number> = {
+  USD: 1.0,
+  EUR: 0.92,
+  GBP: 0.79,
+  GHS: 15.48,
+  NGN: 1615.0,
+  KES: 129.2,
+  ZAR: 18.1,
+  CAD: 1.39,
+  AUD: 1.53,
+};
+
 export interface MarketFxSnapshot {
   base: string;
   rates: Record<string, number>;
   rates2dp: Record<string, number>;
   updatedAt: string;
-  source: 'live_market' | 'fallback_market';
+  source: 'live_market' | 'fallback_market' | 'bog_live' | 'bog_reference';
+  rateProvider?: FxRateSource;
+  sourceLabel?: string;
 }
 
-const LOCAL_FX_CACHE_KEY = 'iaft_market_fx_snapshot_v1';
-let inMemoryFxSnapshot: MarketFxSnapshot | null = null;
+const LOCAL_FX_CACHE_KEY = 'iaft_market_fx_snapshot_v2';
+const inMemoryFxSnapshots = new Map<string, MarketFxSnapshot>();
 
 /**
  * Strictly rounds any numeric value to 2 decimal places (2-point floating).
@@ -62,13 +82,19 @@ export function format2PointFloat(value: number): string {
 /**
  * Builds an immediate rate table relative to `baseCurrency` from baseline rates.
  */
-export function getBaselineMarketRates(baseCurrency = 'USD'): MarketFxSnapshot {
+export function getBaselineMarketRates(
+  baseCurrency = 'USD',
+  rateProvider: FxRateSource = 'market'
+): MarketFxSnapshot {
   const upperBase = (baseCurrency || 'USD').trim().toUpperCase();
-  const basePerUsd = DEFAULT_USD_MARKET_RATES[upperBase] || 1.0;
+  const provider: FxRateSource = rateProvider === 'bog' ? 'bog' : 'market';
+  const table =
+    provider === 'bog' ? DEFAULT_USD_BOG_RATES : DEFAULT_USD_MARKET_RATES;
+  const basePerUsd = table[upperBase] || 1.0;
   const rates: Record<string, number> = {};
   const rates2dp: Record<string, number> = {};
 
-  for (const [code, usdRate] of Object.entries(DEFAULT_USD_MARKET_RATES)) {
+  for (const [code, usdRate] of Object.entries(table)) {
     const raw = code === upperBase ? 1.0 : usdRate / basePerUsd;
     rates[code] = Number(raw.toFixed(6));
     rates2dp[code] = roundTo2Decimals(raw);
@@ -79,43 +105,59 @@ export function getBaselineMarketRates(baseCurrency = 'USD'): MarketFxSnapshot {
     rates,
     rates2dp,
     updatedAt: new Date().toISOString(),
-    source: 'fallback_market',
+    source: provider === 'bog' ? 'bog_reference' : 'fallback_market',
+    rateProvider: provider,
+    sourceLabel: getFxSourceLabel(provider),
   };
 }
 
 /**
  * Loads the most recent cached FX snapshot or returns baseline rates.
  */
-export function getInitialFxSnapshot(baseCurrency = 'USD'): MarketFxSnapshot {
+export function getInitialFxSnapshot(
+  baseCurrency = 'USD',
+  rateProvider: FxRateSource = 'market'
+): MarketFxSnapshot {
   const upperBase = (baseCurrency || 'USD').trim().toUpperCase();
-  if (inMemoryFxSnapshot && inMemoryFxSnapshot.base === upperBase) {
-    return inMemoryFxSnapshot;
+  const provider: FxRateSource = rateProvider === 'bog' ? 'bog' : 'market';
+  const cacheKey = `${upperBase}_${provider}`;
+  const mem = inMemoryFxSnapshots.get(cacheKey);
+  if (mem) {
+    return mem;
   }
   try {
-    const raw = localStorage.getItem(`${LOCAL_FX_CACHE_KEY}_${upperBase}`);
+    const raw = localStorage.getItem(`${LOCAL_FX_CACHE_KEY}_${cacheKey}`);
     if (raw) {
       const parsed = JSON.parse(raw) as MarketFxSnapshot;
       if (parsed && parsed.base === upperBase && parsed.rates) {
-        inMemoryFxSnapshot = parsed;
-        return parsed;
+        const normalized: MarketFxSnapshot = {
+          ...parsed,
+          rateProvider: provider,
+          sourceLabel: parsed.sourceLabel || getFxSourceLabel(provider),
+        };
+        inMemoryFxSnapshots.set(cacheKey, normalized);
+        return normalized;
       }
     }
   } catch {
     // ignore storage errors
   }
-  return getBaselineMarketRates(upperBase);
+  return getBaselineMarketRates(upperBase, provider);
 }
 
 /**
- * Fetches live market exchange rates from the backend proxy (`/api/fx/rates?base=...`).
+ * Fetches live exchange rates from the backend proxy (`/api/fx/rates?base=...&source=...`).
  */
 export async function fetchMarketExchangeRates(
-  baseCurrency = 'USD'
+  baseCurrency = 'USD',
+  rateProvider: FxRateSource = 'market'
 ): Promise<MarketFxSnapshot> {
   const upperBase = (baseCurrency || 'USD').trim().toUpperCase();
+  const provider: FxRateSource = rateProvider === 'bog' ? 'bog' : 'market';
+  const cacheKey = `${upperBase}_${provider}`;
   try {
     const response = await fetch(
-      `/api/fx/rates?base=${encodeURIComponent(upperBase)}`,
+      `/api/fx/rates?base=${encodeURIComponent(upperBase)}&source=${encodeURIComponent(provider)}`,
       {
         headers: { Accept: 'application/json' },
       }
@@ -123,17 +165,28 @@ export async function fetchMarketExchangeRates(
     if (response.ok) {
       const data = await response.json();
       if (data && data.success && data.rates) {
+        const resolvedSource: MarketFxSnapshot['source'] =
+          data.source === 'bog_live' ||
+          data.source === 'bog_reference' ||
+          data.source === 'live_market' ||
+          data.source === 'fallback_market'
+            ? data.source
+            : provider === 'bog'
+              ? 'bog_reference'
+              : 'fallback_market';
         const snapshot: MarketFxSnapshot = {
           base: upperBase,
           rates: data.rates,
           rates2dp: data.rates2dp || {},
           updatedAt: data.updatedAt || new Date().toISOString(),
-          source: data.source === 'live_market' ? 'live_market' : 'fallback_market',
+          source: resolvedSource,
+          rateProvider: provider,
+          sourceLabel: data.sourceLabel || getFxSourceLabel(provider),
         };
-        inMemoryFxSnapshot = snapshot;
+        inMemoryFxSnapshots.set(cacheKey, snapshot);
         try {
           localStorage.setItem(
-            `${LOCAL_FX_CACHE_KEY}_${upperBase}`,
+            `${LOCAL_FX_CACHE_KEY}_${cacheKey}`,
             JSON.stringify(snapshot)
           );
         } catch {
@@ -146,7 +199,47 @@ export async function fetchMarketExchangeRates(
     // Fallback to cached or baseline rates when offline
   }
 
-  return getInitialFxSnapshot(upperBase);
+  return getInitialFxSnapshot(upperBase, provider);
+}
+
+/**
+ * Converts using either automatic provider rates or a user-entered custom dealing rate.
+ */
+export function convertWithManualOrAutoRate(
+  amount: number,
+  fromCurrency: string,
+  toCurrency: string,
+  snapshot?: MarketFxSnapshot | null,
+  rateMode: 'auto' | 'custom' = 'auto',
+  customRateInput?: number | string
+): {
+  convertedAmount: number;
+  exchangeRate2dp: number;
+  usedCustomRate: boolean;
+} {
+  const from = (fromCurrency || 'USD').trim().toUpperCase();
+  const to = (toCurrency || 'USD').trim().toUpperCase();
+  if (from === to) {
+    return {
+      convertedAmount: roundTo2Decimals(amount),
+      exchangeRate2dp: 1.0,
+      usedCustomRate: false,
+    };
+  }
+  const parsedCustom =
+    typeof customRateInput === 'number'
+      ? customRateInput
+      : parseFloat(String(customRateInput || ''));
+  if (
+    rateMode === 'custom' &&
+    Number.isFinite(parsedCustom) &&
+    parsedCustom > 0
+  ) {
+    const res = convertCurrency2dp(amount, from, to, snapshot, parsedCustom);
+    return { ...res, usedCustomRate: true };
+  }
+  const res = convertCurrency2dp(amount, from, to, snapshot);
+  return { ...res, usedCustomRate: false };
 }
 
 /**
