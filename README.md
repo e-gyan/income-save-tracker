@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.28.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.29.0`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, expense budgeting and savings goal management, account-driven FX currency conversion, Google Drive spreadsheet alignment and side-by-side reconciliation, file import and ingestion, expense intelligence, biometric app security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -12,6 +12,13 @@
 - **Redesigned Collapsible Analytics Suite (`AnalyticsView.tsx`)**:
   - Keeps all 14 analytical modules collapsed by default while displaying live executive KPI preview badges on collapsed headers, an **Expand All / Collapse All** control, and a one-tap Quick-Jump Module Bar.
   - Adds dedicated **Budgets and Goals Performance**, **Multi-Currency and FX Exposure**, and **Recurring Occurrences and Patterns** sections alongside Financial Summary, Key Metrics, Allocation Pie, Accounts, MoM Trends, Categories, Recipients, Vaults, Income Sources, Timeline, and Transactions.
+- **Multi-Device Real-Time Single Source of Truth Sync (`firestoreService.ts`, `App.tsx`)**:
+  - Real-time `onSnapshot` subscriptions across all 6 user data paths (`settings`, `accounts`, `incomes`, `expenses`, `transfers`, and `budgets`) keep every signed-in device synchronized immediately without reloads.
+  - Prevents secondary caches from overwriting live Firestore snapshots and triggers server-truth reconciliation on tab wake-up (`visibilitychange`) and reconnect (`online`).
+- **Accurate Vault Interest Earnings, In-Modal Search and Filters, Progressive Budgets, and Fluid Swipe Navigation (`DashboardView.tsx`, `FlexibleExpensesView.tsx`, `AccountsView.tsx`, `BudgetsView.tsx`, `budgetCalculations.ts`, `AnalyticsView.tsx`, `Navigation.tsx`, `App.tsx`, `index.css`)**:
+  - Aligns Overview **Savings Accumulated** with the Expenses menu and strictly accounts vault interest earnings as positive income (never subtracted as negative expenses).
+  - Adds search, date presets, and transaction-type filter pills inside Account History and Budget/Goal detail modals, and upgrades the Savings Group Credit and Debit modal with Deployed and Vault balances plus separate Credit and Debit category/subcategory controls.
+  - Simplifies Analytics into plain-language **Where Your Income Went** and **Account Money Flow** views, fixes progressive custom Budget auto-recreation after the end date, and delivers 0ms menu tap response with velocity-aware directional swipe transitions.
 - **High-Reasoning App Assistant with Progressive On-Demand Skills (`appAssistantSkills.ts`, `appAssistantIntelligence.ts`, `DeductionAgentModal.tsx`, `server.ts`)**:
   - Defaults to the highest-tier **Gemini 4 Carbon** (`High`) reasoning model with **Standard** (`Gemini 4 Neon`) and **Fast** (`Gemini 4 Hydrogen`) options plus graceful fallback.
   - Uses progressive disclosure across 7 built-in skills (Cash Flow and Runway Audit, Affordability and Budget Guard, FX and Multi-Currency Advisor, Savings Vaults and Earnings, Spending and Recurring Optimizer, Record and Deduction Automation, and App Navigation and Workflows), activating only the 1 to 2 relevant skill playbooks and grounded metrics per question while displaying active skill badges and blocking out-of-context requests.
@@ -109,15 +116,22 @@
 
 ---
 
-## 3. GitHub File Change Summary (`v4.28.0`)
+## 3. GitHub File Change Summary (`v4.29.0`)
 
 Brief summary of changes per file for GitHub commit and release notes:
 
 | File Path | Summary of Changes for GitHub |
 | :--- | :--- |
-| `src/lib/appAssistantSkills.ts` | Created the 7-skill progressive on-demand skill registry (`APP_ASSISTANT_SKILL_CATALOG` and `activateAppAssistantSkills`) with targeted step-by-step playbooks and live grounded metrics for each Save N Know financial domain. |
-| `server.ts` | Upgraded `POST /api/ai/app-assistant` to default to `gemini-4-carbon` (`high` tier) with automatic fallback to `gemini-4-neon`, progressive skill catalog and activated playbook injection, and `activeSkills` structured schema output. |
-| `src/components/DeductionAgentModal.tsx` | Defaulted App Assistant to **High** (`Gemini 4 Carbon`) with **High / Standard / Fast** toggle, progressive skill activation on every prompt, active skill pills and model footer on replies, and a collapsible 7-skill launcher in Insights. |
-| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.28.0` and prepended the `v4.28.0` release log entry. |
-| `package.json` | Bumped package Semantic Version to `4.28.0` aligned with `APP_VERSION`. |
-| `README.md` | Updated version header, capabilities, architecture tree (`appAssistantSkills.ts`), and `v4.28.0` per-file GitHub commit change summary using `and` consistently. |
+| `src/lib/firestoreService.ts` | Added `subscribeToUserSettings` real-time Firestore listener, `forceRefreshSettingsFromServer` resume check, and `flushPendingLocalWrites` on visibility hide for seamless multi-device single-source-of-truth sync. |
+| `src/App.tsx` | Wired live `subscribeToUserSettings`, server-authoritative guard over secondary snapshots, visibility/online resume sync, 0ms synchronous `visualActiveTab` highlight, deferred navigation persistence, velocity-aware swipe gesture handling, and GPU slide animations. |
+| `src/components/DashboardView.tsx` | Aligned **Savings Accumulated** breakdown with the Expenses menu, included vault interest earnings positively in Savings Accumulated, and excluded vault credits/interest earnings from Recent Expenses so positive earnings never display as negative spend. |
+| `src/components/FlexibleExpensesView.tsx` | Separated vault interest earnings from principal repayments so **Net Savings Deployed to Causes** never goes negative from interest credits and displays Deployed and Earned figures accurately. |
+| `src/components/AccountsView.tsx` | Added search, date scope, and type filter pills inside the Account History modal; redesigned the Group Credit, Interest Earnings, and Debit modal to show Deployed and Vault balances on the far right alongside independent Credit and Debit category/subcategory selectors. |
+| `src/lib/budgetCalculations.ts` | Added `computeNextProgressiveCustomCycle` and updated `reconcileRecurringBudgets` so custom budgets with Auto-Recreate wait the specified days after the end date and recreate progressively with the same original start-to-end period duration. |
+| `src/components/BudgetsView.tsx` | Added live next-cycle progressive date previews for custom auto-recreate budgets plus search and subcategory/transfer-type filter pills inside the Budget and Goal detail modal. |
+| `src/components/AnalyticsView.tsx` | Simplified **Where Your Income Went** (defaulting to Simple View with a plain 3-part Saved, Spent, and Cash Kept strip) and **Account Money Flow** (plain Money In, Money Out, Net Change, and Balance layout). |
+| `src/components/Navigation.tsx` | Improved `BottomMenuBar` tap responsiveness with `touch-manipulation`, instant press feedback (`active:scale-95`), and smoother 36px horizontal swipe detection without accidental taps. |
+| `src/index.css` | Added lightweight GPU-accelerated `tabSlideFromRight` and `tabSlideFromLeft` animations for fluid menu transitions. |
+| `src/lib/calculations.ts` | Bumped `APP_VERSION` to `4.29.0` and prepended the `v4.29.0` release log entry. |
+| `package.json` | Bumped package Semantic Version to `4.29.0` aligned with `APP_VERSION`. |
+| `README.md` | Updated version header, capabilities, and `v4.29.0` per-file GitHub commit change summary using `and` consistently. |

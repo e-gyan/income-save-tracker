@@ -130,6 +130,64 @@ function formatShortDate(d: Date): string {
   return formatDateDDMMYYYY(toYmd(d));
 }
 
+/**
+ * Computes the next progressive custom budget cycle after `endYmd` using `waitDaysAfterEnd`.
+ * Preserves the exact original period span (`end - start`) progressively forward.
+ * Example: 12 Dec 2026 to 20 Dec 2026 (span 8 days / 9 days inclusive) with waitDays = 5
+ * recreates on 25 Dec 2026 running 25 Dec 2026 to 02 Jan 2027.
+ */
+export function computeNextProgressiveCustomCycle(
+  startYmd: string,
+  endYmd: string,
+  waitDaysAfterEnd: number
+): {
+  nextStartYmd: string;
+  nextEndYmd: string;
+  spanDaysInclusive: number;
+  waitDays: number;
+} | null {
+  const startDate = parseLocalCalendarDate(startYmd);
+  const endDate = parseLocalCalendarDate(endYmd);
+  if (!startDate || !endDate) return null;
+  const effectiveEnd = endDate >= startDate ? endDate : startDate;
+  const spanDays = Math.max(
+    0,
+    Math.round(
+      (effectiveEnd.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
+    )
+  );
+  const waitDays = Math.max(1, Math.round(Number(waitDaysAfterEnd) || 1));
+
+  const nextStart = new Date(
+    effectiveEnd.getFullYear(),
+    effectiveEnd.getMonth(),
+    effectiveEnd.getDate() + waitDays,
+    0,
+    0,
+    0,
+    0
+  );
+  const nextEnd = new Date(
+    nextStart.getFullYear(),
+    nextStart.getMonth(),
+    nextStart.getDate() + spanDays,
+    0,
+    0,
+    0,
+    0
+  );
+
+  return {
+    nextStartYmd: toYmd(nextStart),
+    nextEndYmd: toYmd(nextEnd),
+    spanDaysInclusive: spanDays + 1,
+    waitDays,
+  };
+}
+
+/**
+ * Default number of wait days after a custom period ends before recreating (1 = next day).
+ */
 export function getDefaultRecreateDaysForPeriod(
   periodType: 'weekly' | 'monthly' | 'yearly' | 'custom',
   customStartDate?: string,
@@ -439,20 +497,24 @@ export function reconcileRecurringBudgets(
         continue;
       }
 
-      // Auto-recreate is enabled: compute new period window using recreateDays (or periodType bounds)
+      // Auto-recreate is enabled:
+      // - Weekly / Monthly / Yearly roll over automatically to the current calendar cycle.
+      // - Custom periods wait `recreateDays` days after the end date, then recreate progressively
+      //   preserving the exact original start-to-end period duration.
       const configuredDays =
         b.recreateDays !== undefined && Number(b.recreateDays) > 0
           ? Math.max(1, Math.round(Number(b.recreateDays)))
-          : getDefaultRecreateDaysForPeriod(
-              b.periodType,
-              b.customStartDate,
-              b.customEndDate
-            );
+          : b.periodType === 'custom'
+            ? 1
+            : getDefaultRecreateDaysForPeriod(
+                b.periodType,
+                b.customStartDate,
+                b.customEndDate
+              );
 
       let newStartYmd: string;
       let newEndYmd: string;
 
-      const prevEndDate = parseLocalCalendarDate(assignedEnd);
       if (b.periodType !== 'custom') {
         const recurringType: 'weekly' | 'monthly' | 'yearly' =
           b.periodType === 'weekly' || b.periodType === 'yearly'
@@ -464,53 +526,57 @@ export function reconcileRecurringBudgets(
         );
         newStartYmd = currentBounds.startYmd;
         newEndYmd = currentBounds.endYmd;
-      } else if (b.recreateDays !== undefined && Number(b.recreateDays) > 0) {
-        // Advance in increments of configuredDays until the new window covers todayYmd
-        let cycleStart = prevEndDate
-          ? new Date(
-              prevEndDate.getFullYear(),
-              prevEndDate.getMonth(),
-              prevEndDate.getDate() + 1,
-              0,
-              0,
-              0,
-              0
-            )
-          : new Date(
-              referenceDate.getFullYear(),
-              referenceDate.getMonth(),
-              referenceDate.getDate(),
-              0,
-              0,
-              0,
-              0
-            );
-        let cycleEnd = new Date(cycleStart);
-        cycleEnd.setDate(cycleStart.getDate() + configuredDays - 1);
-
-        while (toYmd(cycleEnd) < todayYmd) {
-          cycleStart = new Date(cycleEnd);
-          cycleStart.setDate(cycleEnd.getDate() + 1);
-          cycleEnd = new Date(cycleStart);
-          cycleEnd.setDate(cycleStart.getDate() + configuredDays - 1);
+      } else {
+        const firstNext = computeNextProgressiveCustomCycle(
+          assignedStart,
+          assignedEnd,
+          configuredDays
+        );
+        if (!firstNext) {
+          nextBudgets.push(b);
+          continue;
+        }
+        // Wait until `endDate + configuredDays` has actually arrived before recreating
+        if (todayYmd < firstNext.nextStartYmd) {
+          if (
+            b.activePeriodStart !== assignedStart ||
+            b.activePeriodEnd !== assignedEnd ||
+            b.isExpiredDisabled
+          ) {
+            const waitingBudget: FinancialBudget = {
+              ...b,
+              activePeriodStart: assignedStart,
+              activePeriodEnd: assignedEnd,
+              isExpiredDisabled: false,
+              updatedAt: nowIso,
+            };
+            nextBudgets.push(waitingBudget);
+            changedBudgets.push(waitingBudget);
+          } else {
+            nextBudgets.push(b);
+          }
+          continue;
         }
 
-        newStartYmd = toYmd(cycleStart);
-        newEndYmd = toYmd(cycleEnd);
-      } else {
-        const startD = new Date(
-          referenceDate.getFullYear(),
-          referenceDate.getMonth(),
-          referenceDate.getDate(),
-          0,
-          0,
-          0,
-          0
-        );
-        const endD = new Date(startD);
-        endD.setDate(startD.getDate() + configuredDays - 1);
-        newStartYmd = toYmd(startD);
-        newEndYmd = toYmd(endD);
+        // Advance progressively cycle by cycle while the subsequent cycle has also started
+        let curStart = firstNext.nextStartYmd;
+        let curEnd = firstNext.nextEndYmd;
+        let guard = 0;
+        while (guard < 500) {
+          guard += 1;
+          const following = computeNextProgressiveCustomCycle(
+            curStart,
+            curEnd,
+            configuredDays
+          );
+          if (!following || todayYmd < following.nextStartYmd) {
+            break;
+          }
+          curStart = following.nextStartYmd;
+          curEnd = following.nextEndYmd;
+        }
+        newStartYmd = curStart;
+        newEndYmd = curEnd;
       }
 
       const archivedBudget: FinancialBudget = {

@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.28.0';
+export const APP_VERSION = '4.29.0';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.29.0',
+    date: '2026-12-14',
+    summary:
+      'Added real-time multi-device UserSettings Firestore synchronization and resume/reconnect server checks; aligned Overview Savings Accumulated with Expenses and ensured vault interest earnings are always accounted positively (never deducted as negative expenses); added search, date scope, and type filter pills inside Account History and Budget Detail modals; upgraded the Savings Group Credit and Debit modal with deployed and vault balances plus independent Credit and Debit category/subcategory selectors; simplified Analytics Account Money Flow and Where Your Income Went views; fixed progressive custom Budget auto-recreate cycles after the end date; boosted menu tap response with 0ms visual highlights and fluid velocity-aware swipe navigation.',
+  },
   {
     version: '4.28.0',
     date: '2026-12-11',

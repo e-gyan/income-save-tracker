@@ -349,6 +349,7 @@ export const BottomMenuBar: React.FC<BottomMenuBarProps> = ({
 }) => {
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const didSwipeBarRef = useRef<boolean>(false);
 
   const activeIndex = BOTTOM_NAV_ITEMS.findIndex((item) => item.id === activeTab);
   const canSlidePrev = activeIndex > 0;
@@ -357,6 +358,7 @@ export const BottomMenuBar: React.FC<BottomMenuBarProps> = ({
 
   const handleBarTouchStart = (e: React.TouchEvent<HTMLElement>) => {
     if (e.touches.length !== 1) return;
+    didSwipeBarRef.current = false;
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
   };
@@ -374,12 +376,16 @@ export const BottomMenuBar: React.FC<BottomMenuBarProps> = ({
     touchStartXRef.current = null;
     touchStartYRef.current = null;
 
-    if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+    if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      didSwipeBarRef.current = true;
       if (dx < 0 && canSlideNext) {
         onSelectTab(BOTTOM_NAV_ITEMS[activeIndex + 1].id);
       } else if (dx > 0 && canSlidePrev) {
         onSelectTab(BOTTOM_NAV_ITEMS[activeIndex - 1].id);
       }
+      window.setTimeout(() => {
+        didSwipeBarRef.current = false;
+      }, 120);
     }
   };
 
@@ -388,7 +394,7 @@ export const BottomMenuBar: React.FC<BottomMenuBarProps> = ({
       aria-label="Primary Bottom Navigation"
       onTouchStart={handleBarTouchStart}
       onTouchEnd={handleBarTouchEnd}
-      className="shrink-0 z-40 w-full border-t border-slate-200/90 bg-white/95 backdrop-blur-md shadow-[0_-4px_20px_rgba(15,23,42,0.06)] select-none overflow-hidden"
+      className="shrink-0 z-40 w-full border-t border-slate-200/90 bg-white/95 backdrop-blur-md shadow-[0_-4px_20px_rgba(15,23,42,0.06)] select-none overflow-hidden touch-pan-y"
     >
       <div className="mx-auto max-w-7xl px-1.5 sm:px-6">
         <nav
@@ -407,8 +413,11 @@ export const BottomMenuBar: React.FC<BottomMenuBarProps> = ({
                 aria-selected={isActive}
                 aria-label={item.label}
                 title={item.label}
-                onClick={() => onSelectTab(item.id)}
-                className={`flex h-14 sm:h-16 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                onClick={() => {
+                  if (didSwipeBarRef.current) return;
+                  onSelectTab(item.id);
+                }}
+                className={`flex h-14 sm:h-16 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-transform duration-100 active:scale-95 touch-manipulation cursor-pointer ${
                   isActive
                     ? 'bg-slate-900 text-white shadow-xs'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'

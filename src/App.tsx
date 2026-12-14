@@ -63,6 +63,8 @@ import {
 import { syncGlobalIconPreferences } from './lib/categoryIcons.ts';
 import {
   fetchUserSettings,
+  subscribeToUserSettings,
+  forceRefreshSettingsFromServer,
   saveUserSettings,
   subscribeToIncomes,
   saveIncomeReceipt,
@@ -177,6 +179,14 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(
     () => initialNavBoot.activeTab
   );
+  // Instant synchronous highlight state so bottom-bar and drawer taps respond in 0ms while heavy tab content transitions smoothly
+  const [visualActiveTab, setVisualActiveTab] = useState<ActiveTab>(
+    () => initialNavBoot.activeTab
+  );
+  const [tabSlideDirection, setTabSlideDirection] = useState<
+    'from-right' | 'from-left' | null
+  >(null);
+  const swipeStartTimeRef = useRef<number>(0);
   const [, startTransition] = useTransition();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isMobileDateFilterOpen, setIsMobileDateFilterOpen] = useState(false);
@@ -473,27 +483,37 @@ export default function App() {
           const cachedBudgets = getLocalData<FinancialBudget[]>('budgets', [], uid);
           setBudgets(cachedBudgets);
 
-          // Non-blocking backend cloud-session snapshot check for instant cross-tab/refresh continuity
+          // Track whether authoritative Firestore listeners have emitted so secondary caches never overwrite cloud truth
+          const firestoreLive = {
+            settings: false,
+            incomes: false,
+            expenses: false,
+            transfers: false,
+            accounts: false,
+            budgets: false,
+          };
+
+          // Non-blocking backend cloud-session snapshot check ONLY when local cache is empty and Firestore has not emitted yet
           hydrateAuthenticatedCloudSnapshotFromBackend(uid)
             .then((snap) => {
               if (!snap) return;
-              if (snap.incomes && snap.incomes.length > 0 && cachedIncomes.length === 0) {
+              if (!firestoreLive.incomes && snap.incomes && snap.incomes.length > 0 && cachedIncomes.length === 0) {
                 setIncomes(snap.incomes);
                 setLocalData('incomes', snap.incomes, uid);
               }
-              if (snap.expenses && snap.expenses.length > 0 && cachedExpenses.length === 0) {
+              if (!firestoreLive.expenses && snap.expenses && snap.expenses.length > 0 && cachedExpenses.length === 0) {
                 setExpenses(snap.expenses);
                 setLocalData('expenses', snap.expenses, uid);
               }
-              if (snap.transfers && snap.transfers.length > 0 && cachedTransfers.length === 0) {
+              if (!firestoreLive.transfers && snap.transfers && snap.transfers.length > 0 && cachedTransfers.length === 0) {
                 setTransfers(snap.transfers);
                 setLocalData('transfers', snap.transfers, uid);
               }
-              if (snap.accounts && snap.accounts.length > 0 && cachedAccounts.length <= 1) {
+              if (!firestoreLive.accounts && snap.accounts && snap.accounts.length > 0 && cachedAccounts.length <= 1) {
                 setAccounts(snap.accounts);
                 setLocalData('accounts', snap.accounts, uid);
               }
-              if (snap.budgets && snap.budgets.length > 0 && cachedBudgets.length === 0) {
+              if (!firestoreLive.budgets && snap.budgets && snap.budgets.length > 0 && cachedBudgets.length === 0) {
                 setBudgets(snap.budgets);
                 setLocalData('budgets', snap.budgets, uid);
               }
@@ -502,10 +522,26 @@ export default function App() {
 
           clearUnassignedLocalData();
 
+          // Real-time UserSettings listener (single source of truth across all signed-in devices)
+          const unsubSettings = subscribeToUserSettings(
+            uid,
+            (liveSettings) => {
+              firestoreLive.settings = true;
+              setSettings(liveSettings);
+              setLocalData('settings', liveSettings, uid);
+            },
+            () => {
+              // Offline fallback handled below
+            }
+          );
+          unsubs.push(unsubSettings);
+
           fetchUserSettings(uid)
             .then((userSettings) => {
-              setSettings(userSettings);
-              setLocalData('settings', userSettings, uid);
+              if (!firestoreLive.settings) {
+                setSettings(userSettings);
+                setLocalData('settings', userSettings, uid);
+              }
             })
             .catch((err) => {
               console.warn('Using user settings cache:', err);
@@ -514,6 +550,7 @@ export default function App() {
           const unsubIncomes = subscribeToIncomes(
             uid,
             (items) => {
+              firestoreLive.incomes = true;
               setIncomes(items);
               setLocalData('incomes', items, uid);
             },
@@ -522,12 +559,14 @@ export default function App() {
           unsubs.push(unsubIncomes);
 
           const unsubExpenses = subscribeToFlexibleExpenses(uid, (items) => {
+            firestoreLive.expenses = true;
             setExpenses(items);
             setLocalData('expenses', items, uid);
           });
           unsubs.push(unsubExpenses);
 
           const unsubAccounts = subscribeToAccounts(uid, (items) => {
+            firestoreLive.accounts = true;
             const cleaned = items.filter(
               (a) =>
                 !LEGACY_AUTO_ACCOUNT_IDS.has(a.id) ||
@@ -558,16 +597,44 @@ export default function App() {
           unsubs.push(unsubAccounts);
 
           const unsubTransfers = subscribeToTransfers(uid, (items) => {
+            firestoreLive.transfers = true;
             setTransfers(items);
             setLocalData('transfers', items, uid);
           });
           unsubs.push(unsubTransfers);
 
           const unsubBudgets = subscribeToBudgets(uid, (items) => {
+            firestoreLive.budgets = true;
             setBudgets(items);
             setLocalData('budgets', items, uid);
           });
           unsubs.push(unsubBudgets);
+
+          // Re-verify single source of truth immediately when device wakes up or reconnects
+          let lastServerRefreshAt = Date.now();
+          const triggerResumeSync = () => {
+            const now = Date.now();
+            if (now - lastServerRefreshAt < 4000) return;
+            lastServerRefreshAt = now;
+            forceRefreshSettingsFromServer(uid)
+              .then((freshSettings) => {
+                if (freshSettings) {
+                  setSettings(freshSettings);
+                }
+              })
+              .catch(() => {});
+          };
+          const handleVisSync = () => {
+            if (document.visibilityState === 'visible') {
+              triggerResumeSync();
+            }
+          };
+          window.addEventListener('online', triggerResumeSync);
+          document.addEventListener('visibilitychange', handleVisSync);
+          unsubs.push(() => {
+            window.removeEventListener('online', triggerResumeSync);
+            document.removeEventListener('visibilitychange', handleVisSync);
+          });
         } else {
           // Signed Out: Wipe all cached financial PII from browser storage and clear signed-out view
           clearUnassignedLocalData();
@@ -3036,6 +3103,8 @@ export default function App() {
         startDate: '',
         endDate: '',
       };
+      setVisualActiveTab(snap.activeTab);
+      setTabSlideDirection(null);
       startTransition(() => {
         setActiveTab(snap.activeTab);
         setTimeRange(snap.timeRange);
@@ -3082,10 +3151,23 @@ export default function App() {
         scrollByTabRef.current[activeTabRef.current] =
           mainScrollRef.current.scrollTop;
       }
+      const prevIdx = BOTTOM_NAV_ITEMS.findIndex(
+        (item) => item.id === activeTabRef.current
+      );
+      const nextIdx = BOTTOM_NAV_ITEMS.findIndex((item) => item.id === nextTab);
+      if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
+        setTabSlideDirection(nextIdx > prevIdx ? 'from-right' : 'from-left');
+      } else {
+        setTabSlideDirection(null);
+      }
+
       const nextDriveOpen = nextTab === 'settings' ? driveOpenRef.current : false;
       const changed =
         nextTab !== activeTabRef.current ||
         nextDriveOpen !== driveOpenRef.current;
+
+      // Immediate synchronous visual tab update (0ms tap response)
+      setVisualActiveTab(nextTab);
 
       startTransition(() => {
         setActiveTab(nextTab);
@@ -3109,12 +3191,17 @@ export default function App() {
           // Ignore restricted history contexts
         }
       }
-      flushNavigationState(
-        nextTab,
-        timeRangeRef.current,
-        nextDriveOpen,
-        customDateRangeRef.current
-      );
+      // Defer localStorage flush off the tap frame so menu transitions stay buttery smooth
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          flushNavigationState(
+            nextTab,
+            timeRangeRef.current,
+            nextDriveOpen,
+            customDateRangeRef.current
+          );
+        }, 0);
+      }
     },
     [flushNavigationState]
   );
@@ -3264,24 +3351,27 @@ export default function App() {
       return true;
     }
     if (!(target instanceof HTMLElement)) return false;
+    // Allow swipes starting on cards/headings, only block form inputs, modals, and explicit no-swipe zones
     if (
       target.closest(
-        'button, a, input, textarea, select, label, [contenteditable="true"], [role="dialog"], .fixed.inset-0, [data-no-swipe]'
+        'input, textarea, select, [contenteditable="true"], [role="dialog"], .fixed.inset-0, [data-no-swipe]'
       )
     ) {
       return true;
     }
+    // Lightweight check for horizontally scrollable carousels/tables without forced getComputedStyle reflow
     let el: HTMLElement | null = target;
-    while (el && el !== mainScrollRef.current) {
-      const style = window.getComputedStyle(el);
-      const overflowX = style.overflowX;
+    let depth = 0;
+    while (el && el !== mainScrollRef.current && depth < 6) {
       if (
-        (overflowX === 'auto' || overflowX === 'scroll') &&
-        el.scrollWidth > el.clientWidth + 6
+        (el.classList.contains('overflow-x-auto') ||
+          el.classList.contains('overflow-x-scroll')) &&
+        el.scrollWidth > el.clientWidth + 8
       ) {
         return true;
       }
       el = el.parentElement;
+      depth += 1;
     }
     return false;
   };
@@ -3295,6 +3385,7 @@ export default function App() {
     }
     swipeStartXRef.current = e.touches[0].clientX;
     swipeStartYRef.current = e.touches[0].clientY;
+    swipeStartTimeRef.current = Date.now();
     swipeAbortedRef.current = false;
   };
 
@@ -3310,8 +3401,8 @@ export default function App() {
     const dx = e.touches[0].clientX - swipeStartXRef.current;
     const dy = e.touches[0].clientY - swipeStartYRef.current;
 
-    // If user is scrolling vertically, immediately abort horizontal swipe tracking for rock-solid vertical scroll
-    if (Math.abs(dy) > 18 && Math.abs(dy) >= Math.abs(dx) * 0.75) {
+    // Abort horizontal swipe tracking only when vertical scroll clearly dominates
+    if (Math.abs(dy) > 26 && Math.abs(dy) > Math.abs(dx) * 1.05) {
       swipeAbortedRef.current = true;
       swipeStartXRef.current = null;
       swipeStartYRef.current = null;
@@ -3332,18 +3423,22 @@ export default function App() {
     }
     const dx = e.changedTouches[0].clientX - swipeStartXRef.current;
     const dy = e.changedTouches[0].clientY - swipeStartYRef.current;
+    const elapsedMs = Math.max(16, Date.now() - swipeStartTimeRef.current);
+    const velocity = Math.abs(dx) / elapsedMs;
 
     swipeStartXRef.current = null;
     swipeStartYRef.current = null;
     swipeAbortedRef.current = false;
 
-    // Require an intentional, predominantly horizontal swipe and clamp strictly at BOTTOM_NAV_ITEMS boundaries
-    if (Math.abs(dx) >= 75 && Math.abs(dy) < 48 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+    const isIntentionalHorizontalSlide =
+      Math.abs(dx) > Math.abs(dy) * 1.35 &&
+      Math.abs(dy) < 72 &&
+      (Math.abs(dx) >= 48 || (Math.abs(dx) >= 32 && velocity >= 0.35));
+
+    if (isIntentionalHorizontalSlide) {
       if (activeNavIndex >= 0 && dx < 0 && activeNavIndex < BOTTOM_NAV_ITEMS.length - 1) {
-        // Slide left -> next bottom menu option (skips Sidebar-only Budgets/Settings)
         navigateToTab(BOTTOM_NAV_ITEMS[activeNavIndex + 1].id);
       } else if (dx > 0 && activeNavIndex > 0) {
-        // Slide right -> previous bottom menu option (skips Sidebar-only Budgets/Settings)
         navigateToTab(BOTTOM_NAV_ITEMS[activeNavIndex - 1].id);
       }
     }
@@ -3416,7 +3511,7 @@ export default function App() {
       {/* Collapsible Top-Right Menu Drawer */}
       <Sidebar
         isOpen={isMenuOpen}
-        activeTab={activeTab}
+        activeTab={visualActiveTab}
         onSelectTab={(tab) => {
           navigateToTab(tab);
           setIsMenuOpen(false);
@@ -3450,7 +3545,16 @@ export default function App() {
         className="flex-1 w-full overflow-y-auto overflow-x-hidden overscroll-y-contain scroll-smooth"
       >
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-6">
-          <main className="w-full min-w-0">
+          <main
+            key={activeTab}
+            className={`w-full min-w-0 ${
+              tabSlideDirection === 'from-right'
+                ? 'tab-slide-from-right'
+                : tabSlideDirection === 'from-left'
+                  ? 'tab-slide-from-left'
+                  : ''
+            }`}
+          >
             {failedWrites.length > 0 && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
                 <span className="font-medium">
@@ -3722,7 +3826,7 @@ export default function App() {
 
       {/* Static Horizontal Menu Options Icon Bar Beneath (Locked at Bottom of Viewport) */}
       <BottomMenuBar
-        activeTab={activeTab}
+        activeTab={visualActiveTab}
         onSelectTab={navigateToTab}
       />
 

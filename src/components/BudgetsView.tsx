@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useDeferredValue } from 'react';
 import {
   FinancialBudget,
   BudgetPeriodType,
@@ -16,6 +16,7 @@ import {
   EvaluatedBudget,
   normalizeSubcategoryKey,
   getDefaultRecreateDaysForPeriod,
+  computeNextProgressiveCustomCycle,
 } from '../lib/budgetCalculations.ts';
 import {
   getEffectiveExpenseCategoryPreferences,
@@ -158,7 +159,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
       .split('T')[0];
   });
   const [autoRecreate, setAutoRecreate] = useState<boolean>(true);
-  const [recreateDays, setRecreateDays] = useState<string>('30');
+  const [recreateDays, setRecreateDays] = useState<string>('1');
   const [scopeType, setScopeType] = useState<BudgetScopeType>('single');
   const [selectedSubcategories, setSelectedSubcategories] = useState<string[]>(
     []
@@ -183,7 +184,10 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
     null
   );
   const [modalGroupBy, setModalGroupBy] = useState<RecordGroupPeriod>('none');
-  const [quickRecreateDays, setQuickRecreateDays] = useState<string>('30');
+  const [modalSearchTerm, setModalSearchTerm] = useState<string>('');
+  const deferredModalSearch = useDeferredValue(modalSearchTerm);
+  const [modalSubFilter, setModalSubFilter] = useState<string>('all');
+  const [quickRecreateDays, setQuickRecreateDays] = useState<string>('1');
   const [confirmDeleteBudgetId, setConfirmDeleteBudgetId] = useState<
     string | null
   >(null);
@@ -391,10 +395,14 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
       setQuickRecreateDays(
         String(
           activeModalEvaluated.budget.recreateDays ||
-            activeModalEvaluated.recreateDays ||
-            30
+            (activeModalEvaluated.budget.periodType === 'custom'
+              ? 1
+              : activeModalEvaluated.recreateDays) ||
+            1
         )
       );
+      setModalSearchTerm('');
+      setModalSubFilter('all');
     }
   }, [activeModalEvaluated]);
 
@@ -417,7 +425,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
         .split('T')[0]
     );
     setAutoRecreate(targetPurpose === 'budget');
-    setRecreateDays('30');
+    setRecreateDays('1');
     setScopeType('single');
     setSelectedSubcategories([]);
     setAccountId('');
@@ -1005,7 +1013,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                     </p>
                     <p className="text-[11px] text-slate-500">
                       {autoRecreate
-                        ? `Automatically recreates for ${recreateDays || 30} days when the custom period ends.`
+                        ? `Waits ${recreateDays || 1} ${(Number(recreateDays) || 1) === 1 ? 'day' : 'days'} after the end date, then recreates the same custom period progressively.`
                         : 'Will be disabled from reach and moved to Expired / Disabled once its custom period ends.'}
                     </p>
                   </div>
@@ -1026,45 +1034,69 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                 </div>
               </div>
 
-              {autoRecreate && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200/70">
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                      Recreation Duration (Days)
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min="1"
-                        max="3650"
-                        required
-                        value={recreateDays}
-                        onChange={(e) => setRecreateDays(e.target.value)}
-                        className="w-28 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono font-bold text-slate-900 focus:border-emerald-500 focus:outline-none"
-                      />
-                      <span className="text-xs font-semibold text-slate-600">
-                        days per recreated cycle
-                      </span>
+              {autoRecreate && (() => {
+                const nextCyclePreview = computeNextProgressiveCustomCycle(
+                  customStartDate,
+                  customEndDate,
+                  Number(recreateDays) || 1
+                );
+                return (
+                  <div className="space-y-2.5 pt-2 border-t border-slate-200/70">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                          Recreate After End Date (Days)
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min="1"
+                            max="3650"
+                            required
+                            value={recreateDays}
+                            onChange={(e) => setRecreateDays(e.target.value)}
+                            className="w-24 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono font-bold text-slate-900 focus:border-emerald-500 focus:outline-none"
+                          />
+                          <span className="text-xs font-semibold text-slate-600">
+                            {(Number(recreateDays) || 1) === 1
+                              ? 'day after end date'
+                              : 'days after end date'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-end gap-1.5 flex-wrap">
+                        {[1, 3, 7, 14, 30].map((presetDays) => (
+                          <button
+                            key={presetDays}
+                            type="button"
+                            onClick={() => setRecreateDays(String(presetDays))}
+                            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-mono font-bold transition-all cursor-pointer ${
+                              Number(recreateDays) === presetDays
+                                ? 'bg-slate-900 text-white'
+                                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            +{presetDays}d
+                          </button>
+                        ))}
+                      </div>
                     </div>
+                    {nextCyclePreview && (
+                      <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-3 py-1.5 text-[11px] text-emerald-900 font-medium">
+                        Next progressive cycle:{' '}
+                        <span className="font-mono font-bold">
+                          {formatDateDDMMYYYY(nextCyclePreview.nextStartYmd)} –{' '}
+                          {formatDateDDMMYYYY(nextCyclePreview.nextEndYmd)}
+                        </span>{' '}
+                        ({nextCyclePreview.spanDaysInclusive}-day period, starting{' '}
+                        {nextCyclePreview.waitDays}{' '}
+                        {nextCyclePreview.waitDays === 1 ? 'day' : 'days'} after{' '}
+                        {formatDateDDMMYYYY(customEndDate)})
+                      </div>
+                    )}
                   </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {[7, 14, 30, 90, 365].map((presetDays) => (
-                      <button
-                        key={presetDays}
-                        type="button"
-                        onClick={() => setRecreateDays(String(presetDays))}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-mono font-bold transition-all cursor-pointer ${
-                          Number(recreateDays) === presetDays
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {presetDays}d
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           ) : (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/50 px-3.5 py-2.5">
@@ -1887,7 +1919,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                     {activeModalEvaluated.budget.periodType !== 'custom'
                       ? `Automatic (${activeModalEvaluated.budget.periodType})`
                       : activeModalEvaluated.budget.autoRecreate
-                      ? `Every ${activeModalEvaluated.recreateDays} Days`
+                      ? `+${activeModalEvaluated.recreateDays}d after end`
                       : 'Disabled'}
                   </span>
                 </div>
@@ -1896,49 +1928,69 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                   <p className="text-xs text-slate-600">
                     This {activeModalEvaluated.budget.periodType} period recreates automatically when the current cycle ends.
                   </p>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="number"
-                      min="1"
-                      max="3650"
-                      value={quickRecreateDays}
-                      onChange={(e) => setQuickRecreateDays(e.target.value)}
-                      className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-mono font-bold text-slate-900"
-                    />
-                    <span className="text-xs text-slate-600">days</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleQuickUpdateRecreation(
-                          activeModalEvaluated.budget,
-                          true,
-                          quickRecreateDays
-                        )
-                      }
-                      className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
-                    >
-                      {activeModalEvaluated.isDisabledFromReach
-                        ? 'Recreate & Activate'
-                        : 'Save Recreation Days'}
-                    </button>
-                    {activeModalEvaluated.budget.autoRecreate && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleQuickUpdateRecreation(
-                            activeModalEvaluated.budget,
-                            false,
-                            quickRecreateDays
-                          )
-                        }
-                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                      >
-                        Disable Auto-Recreate
-                      </button>
-                    )}
-                  </div>
-                )}
+                ) : (() => {
+                  const modalNextPreview = computeNextProgressiveCustomCycle(
+                    activeModalEvaluated.periodWindow.startYmd,
+                    activeModalEvaluated.periodWindow.endYmd,
+                    Number(quickRecreateDays) || 1
+                  );
+                  return (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="number"
+                          min="1"
+                          max="3650"
+                          value={quickRecreateDays}
+                          onChange={(e) => setQuickRecreateDays(e.target.value)}
+                          className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-mono font-bold text-slate-900"
+                        />
+                        <span className="text-xs text-slate-600">
+                          days after end date
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleQuickUpdateRecreation(
+                              activeModalEvaluated.budget,
+                              true,
+                              quickRecreateDays
+                            )
+                          }
+                          className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                        >
+                          {activeModalEvaluated.isDisabledFromReach
+                            ? 'Recreate and Activate'
+                            : 'Save'}
+                        </button>
+                        {activeModalEvaluated.budget.autoRecreate && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleQuickUpdateRecreation(
+                                activeModalEvaluated.budget,
+                                false,
+                                quickRecreateDays
+                              )
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          >
+                            Disable
+                          </button>
+                        )}
+                      </div>
+                      {modalNextPreview && (
+                        <p className="text-[11px] text-slate-500">
+                          Next cycle:{' '}
+                          <span className="font-mono font-semibold text-slate-700">
+                            {formatDateDDMMYYYY(modalNextPreview.nextStartYmd)} –{' '}
+                            {formatDateDDMMYYYY(modalNextPreview.nextEndYmd)}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Accounts / Vault Chosen */}
@@ -2018,166 +2070,301 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                 )}
               </div>
 
-              {/* History of Transactions / Transfers */}
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    {activeModalEvaluated.purposeType === 'goal'
-                      ? `Transfers & Savings History (${activeModalEvaluated.matchedTransfers.length})`
-                      : `History of Transactions (${activeModalEvaluated.matchedExpenses.length})`}
-                  </p>
-                  {(activeModalEvaluated.matchedExpenses.length > 0 ||
-                    activeModalEvaluated.matchedTransfers.length > 0) && (
-                    <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-                      {(
-                        [
-                          { id: 'none', label: 'All' },
-                          { id: 'week', label: 'Week' },
-                          { id: 'month', label: 'Month' },
-                          { id: 'year', label: 'Year' },
-                        ] as { id: RecordGroupPeriod; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setModalGroupBy(opt.id)}
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-all cursor-pointer ${
-                            modalGroupBy === opt.id
-                              ? 'bg-slate-900 text-white'
-                              : 'text-slate-500 hover:text-slate-800'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              {/* History of Transactions / Transfers with Search and Filter */}
+              {(() => {
+                const normQuery = deferredModalSearch.trim().toLowerCase();
+                const isGoalModal = activeModalEvaluated.purposeType === 'goal';
+                const filteredModalTransfers = isGoalModal
+                  ? activeModalEvaluated.matchedTransfers.filter((tr) => {
+                      const trKind = tr.id.startsWith('trans_sav_')
+                        ? 'savings'
+                        : tr.id.startsWith('trans_net_')
+                          ? 'net'
+                          : 'manual';
+                      if (modalSubFilter !== 'all' && trKind !== modalSubFilter) {
+                        return false;
+                      }
+                      if (!normQuery) return true;
+                      const src = accounts.find((a) => a.id === tr.sourceAccountId)?.name || '';
+                      const dst = accounts.find((a) => a.id === tr.destinationAccountId)?.name || '';
+                      return `${tr.description || ''} ${src} ${dst} ${tr.amount} ${formatDateDDMMYYYY(
+                        tr.date
+                      )}`
+                        .toLowerCase()
+                        .includes(normQuery);
+                    })
+                  : [];
+                const filteredModalExpenses = !isGoalModal
+                  ? activeModalEvaluated.matchedExpenses.filter((exp) => {
+                      const subLabel = (
+                        exp.subcategory?.trim() ||
+                        exp.category?.trim() ||
+                        'Expense'
+                      ).toLowerCase();
+                      if (
+                        modalSubFilter !== 'all' &&
+                        subLabel !== modalSubFilter.toLowerCase()
+                      ) {
+                        return false;
+                      }
+                      if (!normQuery) return true;
+                      const accName =
+                        accounts.find((a) => a.id === exp.accountId)?.name || '';
+                      return `${exp.recipient || ''} ${exp.category || ''} ${
+                        exp.subcategory || ''
+                      } ${exp.notes || ''} ${accName} ${
+                        exp.originalAmount ?? exp.amount
+                      } ${formatDateDDMMYYYY(exp.date)}`
+                        .toLowerCase()
+                        .includes(normQuery);
+                    })
+                  : [];
+                const distinctExpSubs = !isGoalModal
+                  ? Array.from(
+                      new Set(
+                        activeModalEvaluated.matchedExpenses.map(
+                          (e) =>
+                            e.subcategory?.trim() || e.category?.trim() || 'Expense'
+                        )
+                      )
+                    )
+                  : [];
 
-                {activeModalEvaluated.purposeType === 'goal' ? (
-                  activeModalEvaluated.matchedTransfers.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
-                      No transfers or savings allocations recorded in this period.
-                    </div>
-                  ) : (
-                    <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
-                      {groupRecordsByPeriod(
-                        activeModalEvaluated.matchedTransfers,
-                        modalGroupBy
-                      ).map((group) => (
-                        <div key={group.key} className="space-y-1.5">
-                          {modalGroupBy !== 'none' && (
-                            <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">
-                              <span>{group.label}</span>
-                              <span className="font-mono">
-                                {group.items.length} tx
-                              </span>
-                            </div>
-                          )}
-                          {group.items.map((tr) => {
-                            const sourceAcc = accounts.find(
-                              (a) => a.id === tr.sourceAccountId
-                            );
-                            const destAcc = accounts.find(
-                              (a) => a.id === tr.destinationAccountId
-                            );
-                            const trCurr =
-                              tr.destinationCurrency ||
-                              tr.sourceCurrency ||
-                              baseCurrency;
-                            const trAmt = tr.destinationAmount ?? tr.amount;
-                            const transferSubLabel = tr.id.startsWith(
-                              'trans_sav_'
-                            )
-                              ? 'Savings Allocation'
-                              : tr.id.startsWith('trans_net_')
-                              ? 'Net Income Transfer'
-                              : 'Fund Transfer';
-                            return (
-                              <RecordCard
-                                key={tr.id}
-                                topLeftSubcategory={transferSubLabel}
-                                subcategoryColor="#2563EB"
-                                bottomLeftAccount={`${
-                                  sourceAcc?.name || 'Source'
-                                } → ${destAcc?.name || 'Destination'}`}
-                                topRightAmount={`+${formatCurrency(
-                                  trAmt,
-                                  trCurr
-                                )}`}
-                                recordType="transfer"
-                                bottomRightDate={formatDateDDMMYYYY(tr.date)}
-                                onClick={() => setSelectedPopupTransfer(tr)}
-                              />
-                            );
-                          })}
+                return (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        {isGoalModal
+                          ? `Transfers and Savings History (${filteredModalTransfers.length}/${activeModalEvaluated.matchedTransfers.length})`
+                          : `History of Transactions (${filteredModalExpenses.length}/${activeModalEvaluated.matchedExpenses.length})`}
+                      </p>
+                      {(activeModalEvaluated.matchedExpenses.length > 0 ||
+                        activeModalEvaluated.matchedTransfers.length > 0) && (
+                        <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                          {(
+                            [
+                              { id: 'none', label: 'All' },
+                              { id: 'week', label: 'Week' },
+                              { id: 'month', label: 'Month' },
+                              { id: 'year', label: 'Year' },
+                            ] as { id: RecordGroupPeriod; label: string }[]
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setModalGroupBy(opt.id)}
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-all cursor-pointer ${
+                                modalGroupBy === opt.id
+                                  ? 'bg-slate-900 text-white'
+                                  : 'text-slate-500 hover:text-slate-800'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
                         </div>
-                      ))}
+                      )}
                     </div>
-                  )
-                ) : activeModalEvaluated.matchedExpenses.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
-                    No expenses recorded for this budget period yet.
-                  </div>
-                ) : (
-                  <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
-                    {groupRecordsByPeriod(
-                      activeModalEvaluated.matchedExpenses,
-                      modalGroupBy
-                    ).map((group) => (
-                      <div key={group.key} className="space-y-1.5">
-                        {modalGroupBy !== 'none' && (
-                          <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">
-                            <span>{group.label}</span>
-                            <span className="font-mono">
-                              {group.items.length} tx
-                            </span>
-                          </div>
-                        )}
-                        {group.items.map((exp) => {
-                          const expAcc = exp.accountId
-                            ? accounts.find((a) => a.id === exp.accountId)
-                            : undefined;
-                          const expCurr = (
-                            exp.currency ||
-                            getAccountCurrency(expAcc, baseCurrency)
-                          ).toUpperCase();
-                          const rawAmt =
-                            exp.originalAmount !== undefined &&
-                            exp.originalAmount > 0
-                              ? exp.originalAmount
-                              : exp.amount;
-                          const subLabel =
-                            exp.subcategory?.trim() ||
-                            exp.category?.trim() ||
-                            'Expense';
-                          const subColor = resolveIntuitiveSubcategoryColor(
-                            subLabel,
-                            exp.category,
-                            settings,
-                            expenses
-                          );
-                          return (
-                            <RecordCard
-                              key={exp.id}
-                              topLeftSubcategory={subLabel}
-                              subcategoryColor={subColor}
-                              bottomLeftAccount={expAcc?.name || 'Account'}
-                              topRightAmount={`-${formatCurrency(
-                                rawAmt,
-                                expCurr
-                              )}`}
-                              recordType="expense"
-                              bottomRightDate={formatDateDDMMYYYY(exp.date)}
-                              onClick={() => setSelectedPopupExpense(exp)}
-                            />
-                          );
-                        })}
+
+                    {(activeModalEvaluated.matchedExpenses.length > 0 ||
+                      activeModalEvaluated.matchedTransfers.length > 0) && (
+                      <div className="space-y-1.5">
+                        <div className="relative">
+                          <input
+                            type="text"
+                            value={modalSearchTerm}
+                            onChange={(e) => setModalSearchTerm(e.target.value)}
+                            placeholder="Search records by name, note, account, or amount..."
+                            className="w-full rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none"
+                          />
+                          {modalSearchTerm && (
+                            <button
+                              type="button"
+                              onClick={() => setModalSearchTerm('')}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-400 hover:text-slate-700"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setModalSubFilter('all')}
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0 border ${
+                              modalSubFilter === 'all'
+                                ? 'border-slate-900 bg-slate-900 text-white'
+                                : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            All
+                          </button>
+                          {isGoalModal
+                            ? [
+                                { id: 'savings', label: 'Savings Allocation' },
+                                { id: 'manual', label: 'Fund Transfer' },
+                              ].map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => setModalSubFilter(opt.id)}
+                                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0 border ${
+                                    modalSubFilter === opt.id
+                                      ? 'border-slate-900 bg-slate-900 text-white'
+                                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))
+                            : distinctExpSubs.map((sub) => (
+                                <button
+                                  key={sub}
+                                  type="button"
+                                  onClick={() => setModalSubFilter(sub)}
+                                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0 border ${
+                                    modalSubFilter === sub
+                                      ? 'border-slate-900 bg-slate-900 text-white'
+                                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {sub}
+                                </button>
+                              ))}
+                        </div>
                       </div>
-                    ))}
+                    )}
+
+                    {isGoalModal ? (
+                      filteredModalTransfers.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+                          {activeModalEvaluated.matchedTransfers.length === 0
+                            ? 'No transfers or savings allocations recorded in this period.'
+                            : 'No transfers match your filter.'}
+                        </div>
+                      ) : (
+                        <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                          {groupRecordsByPeriod(
+                            filteredModalTransfers,
+                            modalGroupBy
+                          ).map((group) => (
+                            <div key={group.key} className="space-y-1.5">
+                              {modalGroupBy !== 'none' && (
+                                <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">
+                                  <span>{group.label}</span>
+                                  <span className="font-mono">
+                                    {group.items.length} tx
+                                  </span>
+                                </div>
+                              )}
+                              {group.items.map((tr) => {
+                                const sourceAcc = accounts.find(
+                                  (a) => a.id === tr.sourceAccountId
+                                );
+                                const destAcc = accounts.find(
+                                  (a) => a.id === tr.destinationAccountId
+                                );
+                                const trCurr =
+                                  tr.destinationCurrency ||
+                                  tr.sourceCurrency ||
+                                  baseCurrency;
+                                const trAmt = tr.destinationAmount ?? tr.amount;
+                                const transferSubLabel = tr.id.startsWith(
+                                  'trans_sav_'
+                                )
+                                  ? 'Savings Allocation'
+                                  : tr.id.startsWith('trans_net_')
+                                  ? 'Net Income Transfer'
+                                  : 'Fund Transfer';
+                                return (
+                                  <RecordCard
+                                    key={tr.id}
+                                    topLeftSubcategory={transferSubLabel}
+                                    subcategoryColor="#2563EB"
+                                    bottomLeftAccount={`${
+                                      sourceAcc?.name || 'Source'
+                                    } → ${destAcc?.name || 'Destination'}`}
+                                    topRightAmount={`+${formatCurrency(
+                                      trAmt,
+                                      trCurr
+                                    )}`}
+                                    recordType="transfer"
+                                    bottomRightDate={formatDateDDMMYYYY(tr.date)}
+                                    onClick={() => setSelectedPopupTransfer(tr)}
+                                  />
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      )
+                    ) : filteredModalExpenses.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+                        {activeModalEvaluated.matchedExpenses.length === 0
+                          ? 'No expenses recorded for this budget period yet.'
+                          : 'No expenses match your filter.'}
+                      </div>
+                    ) : (
+                      <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                        {groupRecordsByPeriod(
+                          filteredModalExpenses,
+                          modalGroupBy
+                        ).map((group) => (
+                          <div key={group.key} className="space-y-1.5">
+                            {modalGroupBy !== 'none' && (
+                              <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">
+                                <span>{group.label}</span>
+                                <span className="font-mono">
+                                  {group.items.length} tx
+                                </span>
+                              </div>
+                            )}
+                            {group.items.map((exp) => {
+                              const expAcc = exp.accountId
+                                ? accounts.find((a) => a.id === exp.accountId)
+                                : undefined;
+                              const expCurr = (
+                                exp.currency ||
+                                getAccountCurrency(expAcc, baseCurrency)
+                              ).toUpperCase();
+                              const rawAmt =
+                                exp.originalAmount !== undefined &&
+                                exp.originalAmount > 0
+                                  ? exp.originalAmount
+                                  : exp.amount;
+                              const subLabel =
+                                exp.subcategory?.trim() ||
+                                exp.category?.trim() ||
+                                'Expense';
+                              const subColor = resolveIntuitiveSubcategoryColor(
+                                subLabel,
+                                exp.category,
+                                settings,
+                                expenses
+                              );
+                              return (
+                                <RecordCard
+                                  key={exp.id}
+                                  topLeftSubcategory={subLabel}
+                                  subcategoryColor={subColor}
+                                  bottomLeftAccount={expAcc?.name || 'Account'}
+                                  topRightAmount={`-${formatCurrency(
+                                    rawAmt,
+                                    expCurr
+                                  )}`}
+                                  recordType="expense"
+                                  bottomRightDate={formatDateDDMMYYYY(exp.date)}
+                                  onClick={() => setSelectedPopupExpense(exp)}
+                                />
+                              );
+                            })}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
             </div>
 
             {/* Modal Footer: Edit & Delete with Action Notification */}

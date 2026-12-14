@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import {
   FinancialAccount,
   AccountTransfer,
@@ -60,6 +60,8 @@ import {
   sortRecordsByArrivalTime,
   groupRecordsByPeriod,
   RecordGroupPeriod,
+  TimeRangePreset,
+  isDateInPreset,
 } from '../lib/dateFilters.ts';
 import {
   buildManualTransferSavingsVaultPlan,
@@ -220,6 +222,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     null
   );
   const [historyGroupBy, setHistoryGroupBy] = useState<RecordGroupPeriod>('none');
+  const [historyTypeFilter, setHistoryTypeFilter] = useState<
+    'all' | 'income' | 'expenses' | 'transfers' | 'credits' | 'debits'
+  >('all');
+  const [historyDatePreset, setHistoryDatePreset] =
+    useState<TimeRangePreset>('all');
+  const [historySearchTerm, setHistorySearchTerm] = useState('');
+  const deferredHistorySearch = useDeferredValue(historySearchTerm);
   const [historyVisibleLimit, setHistoryVisibleLimit] = useState(40);
   const [selectedPopupIncome, setSelectedPopupIncome] =
     useState<IncomeReceipt | null>(null);
@@ -230,7 +239,19 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
   useEffect(() => {
     setHistoryVisibleLimit(40);
-  }, [historyModalAccountId, historyGroupBy]);
+  }, [
+    historyModalAccountId,
+    historyGroupBy,
+    historyTypeFilter,
+    historyDatePreset,
+    deferredHistorySearch,
+  ]);
+
+  useEffect(() => {
+    setHistoryTypeFilter('all');
+    setHistoryDatePreset('all');
+    setHistorySearchTerm('');
+  }, [historyModalAccountId]);
 
   const accountByIdMap = useMemo(() => {
     const map = new Map<string, FinancialAccount>();
@@ -447,6 +468,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [multiVaultBatchIncomeCat, setMultiVaultBatchIncomeCat] = useState(
     'Financial Earnings'
   );
+  const [multiVaultBatchIncomeSub, setMultiVaultBatchIncomeSub] = useState('');
+  const [multiVaultBatchDebitCat, setMultiVaultBatchDebitCat] = useState(
+    'Investment and Savings Plans'
+  );
+  const [multiVaultBatchDebitSub, setMultiVaultBatchDebitSub] = useState('');
   const [multiVaultBatchDrafts, setMultiVaultBatchDrafts] = useState<
     Record<
       string,
@@ -467,6 +493,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     setMultiVaultBatchIncomeCat(
       incomeCategoryOptions[0] || 'Financial Earnings'
     );
+    setMultiVaultBatchIncomeSub(incomeSubcategoryOptions[0] || '');
+    setMultiVaultBatchDebitCat(defaultDebitCategoryName);
+    setMultiVaultBatchDebitSub(defaultDebitSubcategoryName || '');
     const initialDrafts: typeof multiVaultBatchDrafts = {};
     for (const s of savingsSummaries) {
       initialDrafts[s.account.id] = {
@@ -487,9 +516,18 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
     const batchId = `vault_group_${Date.now()}`;
     const payloads: Omit<FlexibleExpense, 'id' | 'createdAt' | 'userId'>[] = [];
-    const defaultExpCat = defaultDebitCategoryName;
-    const defaultExpSub = defaultDebitSubcategoryName || defaultExpCat;
-    const incomeCatLabel = multiVaultBatchIncomeCat || incomeCategoryOptions[0] || 'Financial Earnings';
+    const debitCatLabel =
+      multiVaultBatchDebitCat.trim() || defaultDebitCategoryName;
+    const debitSubLabel =
+      multiVaultBatchDebitSub.trim() ||
+      defaultDebitSubcategoryName ||
+      debitCatLabel;
+    const incomeCatLabel =
+      multiVaultBatchIncomeCat.trim() ||
+      incomeCategoryOptions[0] ||
+      'Financial Earnings';
+    const incomeSubLabel =
+      multiVaultBatchIncomeSub.trim() || incomeSubcategoryOptions[0] || '';
 
     for (const s of savingsSummaries) {
       const draft = multiVaultBatchDrafts[s.account.id];
@@ -505,15 +543,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       if (creditAmt > 0) {
         const conv = convertCurrency2dp(creditAmt, vaultCurr, currency, fxSnapshot);
+        const creditSub = incomeSubLabel || 'Principal Return';
         payloads.push({
           batchId,
           date: multiVaultBatchDate || todayStr,
           accountId: s.account.id,
           recipient: noteText || `${cleanName} Credit`,
           category: incomeCatLabel,
-          subcategory: 'Principal Return',
+          subcategory: creditSub,
           notes: noteText || `Group vault credit (${cleanName})`,
-          description: 'Principal Return',
+          description: creditSub,
           currency: vaultCurr,
           originalAmount: creditAmt,
           exchangeRate: conv.exchangeRate2dp,
@@ -524,15 +563,18 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       if (earnAmt > 0) {
         const conv = convertCurrency2dp(earnAmt, vaultCurr, currency, fxSnapshot);
+        const earnSub = incomeSubLabel || 'Vault Interest';
         payloads.push({
           batchId,
           date: multiVaultBatchDate || todayStr,
           accountId: s.account.id,
           recipient: `Earnings · ${noteText || cleanName}`,
           category: incomeCatLabel,
-          subcategory: 'Vault Interest',
-          notes: noteText ? `Interest and earnings · ${noteText}` : `Interest and earnings on ${cleanName}`,
-          description: 'Vault Interest',
+          subcategory: earnSub,
+          notes: noteText
+            ? `Interest and earnings · ${noteText}`
+            : `Interest and earnings on ${cleanName}`,
+          description: earnSub,
           currency: vaultCurr,
           originalAmount: earnAmt,
           exchangeRate: conv.exchangeRate2dp,
@@ -543,15 +585,22 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       if (debitAmt > 0) {
         const conv = convertCurrency2dp(debitAmt, vaultCurr, currency, fxSnapshot);
+        const debitColor = resolveIntuitiveSubcategoryColor(
+          debitSubLabel,
+          debitCatLabel,
+          settings,
+          expenses
+        );
         payloads.push({
           batchId,
           date: multiVaultBatchDate || todayStr,
           accountId: s.account.id,
           recipient: noteText || `${cleanName} Cause`,
-          category: defaultExpCat,
-          subcategory: defaultExpSub,
+          category: debitCatLabel,
+          subcategory: debitSubLabel,
+          subcategoryColor: debitColor,
           notes: noteText || `Group vault debit (${cleanName})`,
-          description: defaultExpSub,
+          description: debitSubLabel,
           currency: vaultCurr,
           originalAmount: debitAmt,
           exchangeRate: conv.exchangeRate2dp,
@@ -1265,31 +1314,127 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     return map;
   }, [historyModalAccountId, selectedAccountExpenses, settings, expenses]);
 
+  const normalizedHistorySearch = deferredHistorySearch.trim().toLowerCase();
+
+  const filteredHistoryIncomes = useMemo(() => {
+    if (
+      historyTypeFilter !== 'all' &&
+      historyTypeFilter !== 'income'
+    ) {
+      return [];
+    }
+    return selectedAccountIncomes.filter((inc) => {
+      if (
+        historyDatePreset !== 'all' &&
+        !isDateInPreset(inc.date, historyDatePreset)
+      ) {
+        return false;
+      }
+      if (!normalizedHistorySearch) return true;
+      const haystack = `${inc.clientOrSource || ''} ${inc.category || ''} ${
+        inc.notes || ''
+      } ${inc.grossAmount || ''} ${formatDateDDMMYYYY(inc.date)}`.toLowerCase();
+      return haystack.includes(normalizedHistorySearch);
+    });
+  }, [
+    selectedAccountIncomes,
+    historyTypeFilter,
+    historyDatePreset,
+    normalizedHistorySearch,
+  ]);
+
+  const filteredHistoryExpenses = useMemo(() => {
+    if (
+      historyTypeFilter !== 'all' &&
+      historyTypeFilter !== 'expenses' &&
+      historyTypeFilter !== 'credits' &&
+      historyTypeFilter !== 'debits'
+    ) {
+      return [];
+    }
+    return selectedAccountExpenses.filter((exp) => {
+      if (historyTypeFilter === 'credits' && exp.vaultAction !== 'credit') {
+        return false;
+      }
+      if (historyTypeFilter === 'debits' && exp.vaultAction === 'credit') {
+        return false;
+      }
+      if (
+        historyDatePreset !== 'all' &&
+        !isDateInPreset(exp.date, historyDatePreset)
+      ) {
+        return false;
+      }
+      if (!normalizedHistorySearch) return true;
+      const haystack = `${exp.recipient || ''} ${exp.category || ''} ${
+        exp.subcategory || ''
+      } ${exp.notes || ''} ${exp.description || ''} ${
+        exp.originalAmount ?? exp.amount
+      } ${formatDateDDMMYYYY(exp.date)}`.toLowerCase();
+      return haystack.includes(normalizedHistorySearch);
+    });
+  }, [
+    selectedAccountExpenses,
+    historyTypeFilter,
+    historyDatePreset,
+    normalizedHistorySearch,
+  ]);
+
+  const filteredHistoryTransfers = useMemo(() => {
+    if (
+      historyTypeFilter !== 'all' &&
+      historyTypeFilter !== 'transfers'
+    ) {
+      return [];
+    }
+    return selectedAccountTransfers.filter((t) => {
+      if (
+        historyDatePreset !== 'all' &&
+        !isDateInPreset(t.date, historyDatePreset)
+      ) {
+        return false;
+      }
+      if (!normalizedHistorySearch) return true;
+      const srcName = accountByIdMap.get(t.sourceAccountId)?.name || '';
+      const dstName = accountByIdMap.get(t.destinationAccountId)?.name || '';
+      const haystack = `${t.description || ''} ${srcName} ${dstName} ${
+        t.amount || ''
+      } ${formatDateDDMMYYYY(t.date)}`.toLowerCase();
+      return haystack.includes(normalizedHistorySearch);
+    });
+  }, [
+    selectedAccountTransfers,
+    historyTypeFilter,
+    historyDatePreset,
+    normalizedHistorySearch,
+    accountByIdMap,
+  ]);
+
   const groupedHistoryIncomes = useMemo(
     () =>
       groupRecordsByPeriod(
-        selectedAccountIncomes.slice(0, historyVisibleLimit),
+        filteredHistoryIncomes.slice(0, historyVisibleLimit),
         historyGroupBy
       ),
-    [selectedAccountIncomes, historyVisibleLimit, historyGroupBy]
+    [filteredHistoryIncomes, historyVisibleLimit, historyGroupBy]
   );
 
   const groupedHistoryExpenses = useMemo(
     () =>
       groupRecordsByPeriod(
-        selectedAccountExpenses.slice(0, historyVisibleLimit),
+        filteredHistoryExpenses.slice(0, historyVisibleLimit),
         historyGroupBy
       ),
-    [selectedAccountExpenses, historyVisibleLimit, historyGroupBy]
+    [filteredHistoryExpenses, historyVisibleLimit, historyGroupBy]
   );
 
   const groupedHistoryTransfers = useMemo(
     () =>
       groupRecordsByPeriod(
-        selectedAccountTransfers.slice(0, historyVisibleLimit),
+        filteredHistoryTransfers.slice(0, historyVisibleLimit),
         historyGroupBy
       ),
-    [selectedAccountTransfers, historyVisibleLimit, historyGroupBy]
+    [filteredHistoryTransfers, historyVisibleLimit, historyGroupBy]
   );
 
   const handleSaveNewCreateType = async () => {
@@ -3471,33 +3616,118 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+              <div className="mt-3 space-y-2.5">
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Date
+                    Transaction Date
                   </label>
                   <input
                     type="date"
                     value={multiVaultBatchDate}
                     onChange={(e) => setMultiVaultBatchDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:outline-none"
+                    className="w-full sm:w-52 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Income Category (Credits and Earnings)
-                  </label>
-                  <select
-                    value={multiVaultBatchIncomeCat}
-                    onChange={(e) => setMultiVaultBatchIncomeCat(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none"
-                  >
-                    {incomeCategoryOptions.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+
+                {/* Dedicated Categorization for Both Credit (Income) and Debit (Expense) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-2.5 space-y-2">
+                    <div className="text-[11px] font-semibold text-emerald-800">
+                      Credit and Earnings Categorization
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-medium text-slate-600 mb-0.5">
+                          Income Source
+                        </label>
+                        <select
+                          value={multiVaultBatchIncomeCat}
+                          onChange={(e) => setMultiVaultBatchIncomeCat(e.target.value)}
+                          className="w-full rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-[11px] text-slate-900 focus:outline-none"
+                        >
+                          {incomeCategoryOptions.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-medium text-slate-600 mb-0.5">
+                          Source / Origin
+                        </label>
+                        <select
+                          value={multiVaultBatchIncomeSub}
+                          onChange={(e) => setMultiVaultBatchIncomeSub(e.target.value)}
+                          className="w-full rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-[11px] text-slate-900 focus:outline-none"
+                        >
+                          <option value="">Default</option>
+                          {incomeSubcategoryOptions.map((orig) => (
+                            <option key={orig} value={orig}>
+                              {orig}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-2.5 space-y-2">
+                    <div className="text-[11px] font-semibold text-rose-800">
+                      Debit Outflow Categorization
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-medium text-slate-600 mb-0.5">
+                          Expense Category
+                        </label>
+                        <select
+                          value={multiVaultBatchDebitCat}
+                          onChange={(e) => {
+                            const nextCat = e.target.value;
+                            setMultiVaultBatchDebitCat(nextCat);
+                            const matched = categoryPreferences.find(
+                              (c) => c.name === nextCat
+                            );
+                            setMultiVaultBatchDebitSub(
+                              matched?.subcategories?.[0] || ''
+                            );
+                          }}
+                          className="w-full rounded-lg border border-rose-200 bg-white px-2 py-1.5 text-[11px] text-slate-900 focus:outline-none"
+                        >
+                          {(categoryPreferences.length > 0
+                            ? categoryPreferences.map((c) => c.name)
+                            : [defaultDebitCategoryName]
+                          ).map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-medium text-slate-600 mb-0.5">
+                          Subcategory
+                        </label>
+                        <select
+                          value={multiVaultBatchDebitSub}
+                          onChange={(e) => setMultiVaultBatchDebitSub(e.target.value)}
+                          className="w-full rounded-lg border border-rose-200 bg-white px-2 py-1.5 text-[11px] text-slate-900 focus:outline-none"
+                        >
+                          <option value="">Default</option>
+                          {(
+                            categoryPreferences.find(
+                              (c) => c.name === multiVaultBatchDebitCat
+                            )?.subcategories || []
+                          ).map((sub) => (
+                            <option key={sub} value={sub}>
+                              {sub}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -3517,6 +3747,15 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 };
                 const vaultCurr = getAccountCurrency(s.account, currency);
                 const cleanName = getVaultCleanName(s.account.name);
+                const activeDebitsForVault = getActiveVaultDebitsForAccount(s.account);
+                const deployedInVaultCurr = roundTo2Decimals(
+                  activeDebitsForVault.reduce(
+                    (sum, item) => sum + (item.remainingCommitted || 0),
+                    0
+                  )
+                );
+                const vaultAvailBal =
+                  s.nativeCurrentCashBalance ?? s.currentCashBalance;
                 return (
                   <div
                     key={s.account.id}
@@ -3526,8 +3765,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         : 'border-slate-200/70 bg-slate-50 opacity-60'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
+                    <div className="flex items-start justify-between gap-2">
+                      <label className="flex items-center gap-2.5 min-w-0 cursor-pointer pt-0.5">
                         <input
                           type="checkbox"
                           checked={draft.selected}
@@ -3546,12 +3785,14 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                           {cleanName}
                         </span>
                       </label>
-                      <span className="font-mono text-xs font-semibold text-slate-700 shrink-0">
-                        {formatAmount(
-                          s.nativeCurrentCashBalance ?? s.currentCashBalance,
-                          vaultCurr
-                        )}
-                      </span>
+                      <div className="text-right font-mono shrink-0 leading-tight">
+                        <div className="text-xs font-bold text-rose-600 tabular-nums">
+                          Deployed: {formatAmount(deployedInVaultCurr, vaultCurr)}
+                        </div>
+                        <div className="text-[10px] font-medium text-slate-500 tabular-nums mt-0.5">
+                          Vault: {formatAmount(vaultAvailBal, vaultCurr)}
+                        </div>
+                      </div>
                     </div>
 
                     {draft.selected && (
@@ -4204,41 +4445,170 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
               ) : (
                 <>
-                  {/* Recent Transactions By Week / Month / Year Bar inside Account History */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="text-xs font-semibold text-slate-700">
-                      Recent Transactions By
-                    </span>
-                    <div className="inline-flex items-center rounded-lg bg-white border border-slate-200 p-0.5">
+                  {/* Filter, Search, Date Scope, and Grouping Bar inside Account History */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-3 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="relative flex-1 min-w-0">
+                        <input
+                          type="text"
+                          value={historySearchTerm}
+                          onChange={(e) => setHistorySearchTerm(e.target.value)}
+                          placeholder="Search by source, recipient, category, note, or amount..."
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                        />
+                        {historySearchTerm && (
+                          <button
+                            type="button"
+                            onClick={() => setHistorySearchTerm('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <select
+                          aria-label="Filter account history by date"
+                          value={historyDatePreset}
+                          onChange={(e) =>
+                            setHistoryDatePreset(e.target.value as TimeRangePreset)
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 focus:outline-none"
+                        >
+                          <option value="all">All Dates</option>
+                          <option value="today">Today</option>
+                          <option value="this_week">This Week</option>
+                          <option value="this_month">This Month</option>
+                          <option value="this_quarter">This Quarter</option>
+                          <option value="this_year">This Year</option>
+                        </select>
+                        <div className="inline-flex items-center rounded-lg bg-white border border-slate-200 p-0.5">
+                          {(
+                            [
+                              { id: 'none', label: 'Flat' },
+                              { id: 'week', label: 'Wk' },
+                              { id: 'month', label: 'Mo' },
+                              { id: 'year', label: 'Yr' },
+                            ] as { id: RecordGroupPeriod; label: string }[]
+                          ).map((g) => (
+                            <button
+                              key={g.id}
+                              type="button"
+                              onClick={() => setHistoryGroupBy(g.id)}
+                              className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                                historyGroupBy === g.id
+                                  ? 'bg-slate-900 text-white'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {g.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Transaction Type Filter Pills */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                       {(
-                        [
-                          { id: 'none', label: 'All' },
-                          { id: 'week', label: 'Week' },
-                          { id: 'month', label: 'Month' },
-                          { id: 'year', label: 'Year' },
-                        ] as { id: RecordGroupPeriod; label: string }[]
-                      ).map((g) => (
+                        isSavingsVaultAccount(selectedHistorySummary.account, settings)
+                          ? [
+                              {
+                                id: 'all' as const,
+                                label: `All (${
+                                  selectedAccountIncomes.length +
+                                  selectedAccountExpenses.length +
+                                  selectedAccountTransfers.length
+                                })`,
+                              },
+                              {
+                                id: 'debits' as const,
+                                label: `Vault Debits (${
+                                  selectedAccountExpenses.filter(
+                                    (e) => e.vaultAction !== 'credit'
+                                  ).length
+                                })`,
+                              },
+                              {
+                                id: 'credits' as const,
+                                label: `Credits and Earnings (${
+                                  selectedAccountExpenses.filter(
+                                    (e) => e.vaultAction === 'credit'
+                                  ).length
+                                })`,
+                              },
+                              {
+                                id: 'transfers' as const,
+                                label: `Transfers (${selectedAccountTransfers.length})`,
+                              },
+                            ]
+                          : [
+                              {
+                                id: 'all' as const,
+                                label: `All (${
+                                  selectedAccountIncomes.length +
+                                  selectedAccountExpenses.length +
+                                  selectedAccountTransfers.length
+                                })`,
+                              },
+                              {
+                                id: 'income' as const,
+                                label: `Income (${selectedAccountIncomes.length})`,
+                              },
+                              {
+                                id: 'expenses' as const,
+                                label: `Expenses (${selectedAccountExpenses.length})`,
+                              },
+                              {
+                                id: 'transfers' as const,
+                                label: `Transfers (${selectedAccountTransfers.length})`,
+                              },
+                            ]
+                      ).map((pill) => (
                         <button
-                          key={g.id}
+                          key={pill.id}
                           type="button"
-                          onClick={() => setHistoryGroupBy(g.id)}
-                          className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
-                            historyGroupBy === g.id
-                              ? 'bg-slate-900 text-white'
-                              : 'text-slate-600 hover:text-slate-900'
+                          onClick={() => setHistoryTypeFilter(pill.id)}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors border ${
+                            historyTypeFilter === pill.id
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
                           }`}
                         >
-                          {g.label}
+                          {pill.label}
                         </button>
                       ))}
+                      {(historyTypeFilter !== 'all' ||
+                        historyDatePreset !== 'all' ||
+                        historySearchTerm.trim() !== '') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHistoryTypeFilter('all');
+                            setHistoryDatePreset('all');
+                            setHistorySearchTerm('');
+                          }}
+                          className="ml-auto text-[11px] font-semibold text-rose-600 hover:underline whitespace-nowrap shrink-0"
+                        >
+                          Reset
+                        </button>
+                      )}
                     </div>
                   </div>
 
+                  {filteredHistoryIncomes.length === 0 &&
+                    filteredHistoryExpenses.length === 0 &&
+                    filteredHistoryTransfers.length === 0 && (
+                      <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-500">
+                        No transactions match your active filter or search.
+                      </div>
+                    )}
+
                   {/* 1. Direct Income Deposits */}
-                  {selectedAccountIncomes.length > 0 && (
+                  {filteredHistoryIncomes.length > 0 && (
                     <div className="space-y-2.5">
                       <div className="text-xs font-semibold text-slate-800">
-                        Income Transactions Deposited ({selectedAccountIncomes.length})
+                        Income Transactions Deposited ({filteredHistoryIncomes.length})
                       </div>
                       <div className="space-y-3">
                         {groupedHistoryIncomes.map((group) => (
@@ -4286,13 +4656,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     </div>
                   )}
 
-                  {/* 2. Expenses, Vault Debits & Vault Credits */}
-                  {selectedAccountExpenses.length > 0 && (
+                  {/* 2. Expenses, Vault Debits and Vault Credits */}
+                  {filteredHistoryExpenses.length > 0 && (
                     <div className="space-y-2.5">
                       <div className="text-xs font-semibold text-slate-800">
                         {isSavingsVaultAccount(selectedHistorySummary.account, settings)
-                          ? `Vault Cause Debits & Credits (${selectedAccountExpenses.length})`
-                          : `Expenses Deducted (${selectedAccountExpenses.length})`}
+                          ? `Vault Cause Debits and Credits (${filteredHistoryExpenses.length})`
+                          : `Expenses Deducted (${filteredHistoryExpenses.length})`}
                       </div>
                       <div className="space-y-2.5">
                         {groupedHistoryExpenses.map((group) => (
@@ -4358,11 +4728,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     </div>
                   )}
 
-                  {/* 3. Account, Net Income & Savings Split Transfers */}
-                  {selectedAccountTransfers.length > 0 && (
+                  {/* 3. Account, Net Income and Savings Split Transfers */}
+                  {filteredHistoryTransfers.length > 0 && (
                     <div className="space-y-2.5">
                       <div className="text-xs font-semibold text-slate-800">
-                        Savings Split, Net Income & Account Transfers ({selectedAccountTransfers.length})
+                        Savings Split, Net Income and Account Transfers ({filteredHistoryTransfers.length})
                       </div>
                       <div className="space-y-2.5">
                         {groupedHistoryTransfers.map((group) => (
@@ -4416,9 +4786,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     </div>
                   )}
 
-                  {(selectedAccountIncomes.length > historyVisibleLimit ||
-                    selectedAccountExpenses.length > historyVisibleLimit ||
-                    selectedAccountTransfers.length > historyVisibleLimit) && (
+                  {(filteredHistoryIncomes.length > historyVisibleLimit ||
+                    filteredHistoryExpenses.length > historyVisibleLimit ||
+                    filteredHistoryTransfers.length > historyVisibleLimit) && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
                       <span className="font-mono text-slate-600 tabular-nums">
                         Showing up to {historyVisibleLimit} records per section
@@ -4436,9 +4806,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                           onClick={() =>
                             setHistoryVisibleLimit(
                               Math.max(
-                                selectedAccountIncomes.length,
-                                selectedAccountExpenses.length,
-                                selectedAccountTransfers.length
+                                filteredHistoryIncomes.length,
+                                filteredHistoryExpenses.length,
+                                filteredHistoryTransfers.length
                               )
                             )
                           }

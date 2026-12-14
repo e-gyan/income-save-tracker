@@ -737,8 +737,8 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
   } = useMemo(() => {
     let expSum = 0;
     let dedExpSum = 0;
-    let vaultCausesSum = 0;
     let vaultDeployedSum = 0;
+    let vaultPrincipalReturnedSum = 0;
     let vaultCreditedSum = 0;
     let vaultEarnedSum = 0;
     const expMap = new Map<string, number>();
@@ -761,9 +761,6 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
 
       if (e.accountId && vaultIdSet.has(e.accountId)) {
         const isCredit = e.vaultAction === 'credit';
-        const signedBase = isCredit ? -baseAmount : baseAmount;
-        const signedAcct = isCredit ? -accountAmount : accountAmount;
-        vaultCausesSum += signedBase;
         if (isCredit) {
           vaultCreditedSum += baseAmount;
           const isEarningsEntry =
@@ -772,25 +769,37 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
             (e.subcategory || '').toLowerCase().includes('interest') ||
             (e.recipient || '').toLowerCase().startsWith('earnings');
           if (isEarningsEntry) {
+            // Interest earnings are positive income on savings and never deduct from deployed principal
             vaultEarnedSum += baseAmount;
+          } else {
+            vaultPrincipalReturnedSum += baseAmount;
+            addCurrencyBucketAmount(vaultMap, accountCurrency, -accountAmount);
           }
         } else {
           vaultDeployedSum += baseAmount;
+          addCurrencyBucketAmount(vaultMap, accountCurrency, accountAmount);
         }
-        addCurrencyBucketAmount(vaultMap, accountCurrency, signedAcct);
       }
     }
+
+    const netVaultDeployed = Math.max(
+      0,
+      roundTo2Decimals(vaultDeployedSum - vaultPrincipalReturnedSum)
+    );
 
     return {
       totalExpensesAmount: roundTo2Decimals(expSum),
       totalDeductionExpensesAmount: roundTo2Decimals(dedExpSum),
-      totalVaultCausesAmount: roundTo2Decimals(vaultCausesSum),
+      totalVaultCausesAmount: netVaultDeployed,
       totalVaultDeployedAmount: roundTo2Decimals(vaultDeployedSum),
       totalVaultCreditedAmount: roundTo2Decimals(vaultCreditedSum),
       totalVaultEarnedAmount: roundTo2Decimals(vaultEarnedSum),
       expensesByCurrency: mapToCurrencyBucketTotals(expMap, currency),
       deductionExpensesByCurrency: mapToCurrencyBucketTotals(dedMap, currency),
-      vaultCausesByCurrency: mapToCurrencyBucketTotals(vaultMap, currency),
+      vaultCausesByCurrency: mapToCurrencyBucketTotals(vaultMap, currency).map((b) => ({
+        ...b,
+        amount: Math.max(0, roundTo2Decimals(b.amount)),
+      })),
     };
   }, [filteredExpenses, vaultIdSet, settings, accounts, fxSnapshot, currency]);
 
@@ -810,7 +819,7 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
         <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-          Expenses & Cause Credits
+          Expenses and Cause Credits
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           {onNavigateToTab && (

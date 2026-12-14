@@ -171,7 +171,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const [isKeyMetricsCollapsed, setIsKeyMetricsCollapsed] = useState(true);
   const [isPieSectionCollapsed, setIsPieSectionCollapsed] = useState(true);
   const [selectedPieQuarter, setSelectedPieQuarter] = useState<'ALL' | Quarter>('ALL');
-  const [pieDetailMode, setPieDetailMode] = useState<'detailed' | 'summary'>('detailed');
+  const [pieDetailMode, setPieDetailMode] = useState<'detailed' | 'summary'>('summary');
   const [hoveredSliceId, setHoveredSliceId] = useState<string | null>(null);
   const [expenseFilterMode, setExpenseFilterMode] = useState<'all' | 'recorded' | 'deductions'>('all');
   const [isMoMCategoriesCollapsed, setIsMoMCategoriesCollapsed] = useState(true);
@@ -1925,21 +1925,21 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             : [
                 {
                   id: 'sum_savings_vaults',
-                  label: 'Savings Vaults',
+                  label: 'Saved',
                   group: 'vault' as const,
                   amount: periodSavings,
                   color: colorConfig.primary,
                 },
                 {
                   id: 'sum_flexible_expenses',
-                  label: 'Flexible and Deduction Expenses',
+                  label: 'Spent',
                   group: 'expense' as const,
                   amount: periodFlexibleAndDedExp,
                   color: '#e11d48',
                 },
                 {
                   id: 'sum_net_retained',
-                  label: 'Unspent Net Income Retained',
+                  label: 'Cash Kept',
                   group: 'net' as const,
                   amount: periodNetRetained,
                   color: '#64748b',
@@ -1986,16 +1986,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     style={{ backgroundColor: colorConfig.primary }}
                   />
                   <h2 className="font-display text-base font-semibold text-slate-900 break-words">
-                    Quarterly Income Distribution: Savings Vaults vs. Flexible Expenses
+                    Where Your Income Went
                   </h2>
-                  {isPieSectionCollapsed && (
+                  {isPieSectionCollapsed && periodGross > 0 && (
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
-                      {computedPieSlices.length} slices
+                      Saved {formatPercent((periodSavings / periodGross) * 100)} · Spent {formatPercent((periodFlexibleAndDedExp / periodGross) * 100)}
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5 pl-4 break-words">
-                  Compare how quarterly income is distributed across your savings vaults versus flexible expenses
+                  Simple split of your income into savings, spending, and cash kept
                 </p>
               </div>
 
@@ -2046,17 +2046,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   <div className="grid grid-cols-2 sm:flex items-center gap-1 rounded-lg bg-slate-100 p-1 w-full sm:w-auto">
                     <button
                       type="button"
-                      onClick={() => setPieDetailMode('detailed')}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors text-center ${
-                        pieDetailMode === 'detailed'
-                          ? 'bg-slate-900 text-white'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Vaults vs. Expenses
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => setPieDetailMode('summary')}
                       className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors text-center ${
                         pieDetailMode === 'summary'
@@ -2064,8 +2053,53 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Summary Split
+                      Simple View
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setPieDetailMode('detailed')}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors text-center ${
+                        pieDetailMode === 'detailed'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Detailed View
+                    </button>
+                  </div>
+                </div>
+
+                {/* Plain 3-Part Income Summary Strip */}
+                <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500">Saved</div>
+                    <div
+                      className="mt-0.5 font-mono text-xs sm:text-sm font-bold tabular-nums"
+                      style={{ color: colorConfig.primary }}
+                    >
+                      {formatAmount(periodSavings, currency)}
+                    </div>
+                    <div className="text-[10px] text-slate-500 font-mono">
+                      {periodGross > 0 ? formatPercent((periodSavings / periodGross) * 100) : '0%'} of income
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500">Spent</div>
+                    <div className="mt-0.5 font-mono text-xs sm:text-sm font-bold text-rose-600 tabular-nums">
+                      {formatAmount(periodFlexibleAndDedExp, currency)}
+                    </div>
+                    <div className="text-[10px] text-slate-500 font-mono">
+                      {periodGross > 0 ? formatPercent((periodFlexibleAndDedExp / periodGross) * 100) : '0%'} of income
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500">Cash Kept</div>
+                    <div className="mt-0.5 font-mono text-xs sm:text-sm font-bold text-slate-800 tabular-nums">
+                      {formatAmount(periodNetRetained, currency)}
+                    </div>
+                    <div className="text-[10px] text-slate-500 font-mono">
+                      {periodGross > 0 ? formatPercent((periodNetRetained / periodGross) * 100) : '0%'} of income
+                    </div>
                   </div>
                 </div>
                 {/* Main Pie Chart + Legend Breakdown */}
@@ -2383,7 +2417,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-base font-semibold text-slate-900">
-                Accounts: Income and Expenses
+                Account Money Flow
               </h2>
               {isAccountsPerfCollapsed && (
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
@@ -2392,7 +2426,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Per-account inflows, outflows, net flow, and current balance
+              Money in, money out, and current balance for each account
             </p>
           </div>
 
@@ -2451,36 +2485,36 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
         {!isAccountsPerfCollapsed && (
           <div className="space-y-4">
-            {/* Compact Totals Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+            {/* Simple 3-Column Money Flow Summary */}
+            <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
               <div>
                 <div className="text-[11px] font-medium text-slate-500">
-                  Account Inflows (Direct Income)
+                  Money In
                 </div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                <div className="mt-0.5 font-mono text-xs sm:text-sm font-bold text-emerald-700 tabular-nums">
                   +{formatAmount(accountPerformance.sumInflows, currency)}
                 </div>
-                <div className="font-mono text-[11px] text-slate-500 tabular-nums">
-                  Direct income: {formatAmount(accountPerformance.sumDirectIncome, currency)}
+                <div className="text-[10px] text-slate-500">
+                  Income and transfers in
                 </div>
               </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-500">
-                  Account Outflows (Direct Expenses)
+                  Money Out
                 </div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-rose-600 tabular-nums">
+                <div className="mt-0.5 font-mono text-xs sm:text-sm font-bold text-rose-600 tabular-nums">
                   -{formatAmount(accountPerformance.sumOutflows, currency)}
                 </div>
-                <div className="font-mono text-[11px] text-slate-500 tabular-nums">
-                  Direct expenses: {formatAmount(accountPerformance.sumDirectExpenses, currency)}
+                <div className="text-[10px] text-slate-500">
+                  Expenses and transfers out
                 </div>
               </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-500">
-                  Net Account Flow
+                  Net Change
                 </div>
                 <div
-                  className={`mt-0.5 font-mono text-sm font-bold tabular-nums ${
+                  className={`mt-0.5 font-mono text-xs sm:text-sm font-bold tabular-nums ${
                     accountPerformance.sumNetFlow < 0
                       ? 'text-rose-600'
                       : 'text-emerald-700'
@@ -2489,9 +2523,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   {accountPerformance.sumNetFlow >= 0 ? '+' : ''}
                   {formatAmount(accountPerformance.sumNetFlow, currency)}
                 </div>
-                <div className="font-mono text-[11px] text-slate-500 tabular-nums">
+                <div className="text-[10px] text-slate-500">
                   {accountPerformance.rows.length}{' '}
-                  {accountPerformance.rows.length === 1 ? 'account' : 'accounts'} shown
+                  {accountPerformance.rows.length === 1 ? 'account' : 'accounts'}
                 </div>
               </div>
             </div>
@@ -2547,11 +2581,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Paired Comparative Bars */}
+                      {/* Simple Money In vs Money Out Bars */}
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-2.5">
                           <span className="w-16 text-[11px] font-medium text-slate-500 shrink-0">
-                            Inflows
+                            Money In
                           </span>
                           <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
                             <div
@@ -2566,7 +2600,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
                         <div className="flex items-center gap-2.5">
                           <span className="w-16 text-[11px] font-medium text-slate-500 shrink-0">
-                            Outflows
+                            Money Out
                           </span>
                           <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
                             <div
@@ -2580,20 +2614,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Detail Footer Row */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 font-mono tabular-nums pt-0.5">
-                        <span>
-                          Income: {formatAmount(acc.directIncome, currency)} · Expenses:{' '}
-                          {formatAmount(acc.directExpenses, currency)}
-                        </span>
+                      {/* Clean Net Footer */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-0.5">
+                        <span>Current balance shown at top right</span>
                         <span
-                          className={`font-semibold ${
+                          className={`font-mono font-semibold tabular-nums ${
                             acc.netFlow < 0 ? 'text-rose-600' : 'text-emerald-700'
                           }`}
                         >
-                          Net: {acc.netFlow >= 0 ? '+' : ''}
-                          {formatAmount(acc.netFlow, currency)} · Expense Ratio:{' '}
-                          {formatPercent(acc.expenseRatio)}
+                          Net change: {acc.netFlow >= 0 ? '+' : ''}
+                          {formatAmount(acc.netFlow, currency)}
                         </span>
                       </div>
                     </div>

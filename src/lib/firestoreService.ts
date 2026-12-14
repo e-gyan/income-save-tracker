@@ -8,12 +8,14 @@ import {
   doc,
   getDocs,
   getDoc,
+  getDocFromServer,
   setDoc,
   deleteDoc,
   writeBatch,
   query,
   orderBy,
   onSnapshot,
+  waitForPendingWrites,
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, isFirestoreOffline, OperationType } from './firebase.ts';
 import { maskAccountNumber } from './piiRedaction.ts';
@@ -100,10 +102,19 @@ function flushSingleLocalWrite(scopedKey: string): void {
   }
 }
 
+export function flushPendingLocalWrites(): void {
+  for (const key of Array.from(pendingLocalPayloads.keys())) {
+    flushSingleLocalWrite(key);
+  }
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
-    for (const key of Array.from(pendingLocalPayloads.keys())) {
-      flushSingleLocalWrite(key);
+    flushPendingLocalWrites();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushPendingLocalWrites();
     }
   });
 }
@@ -319,106 +330,170 @@ export function clearAllSensitiveLocalCaches(): void {
 
 // ==================== SETTINGS ====================
 
+function hydrateUserSettingsFromDocData(userId: string, data: Record<string, any>): UserSettings {
+  const resolvedThemeMode = data.themeMode || getPersistedThemeMode();
+  const resolvedColorTheme = data.colorTheme || getPersistedColorTheme();
+  const resolvedAccountingEnabled =
+    data.accountingFigureColorsEnabled !== undefined
+      ? Boolean(data.accountingFigureColorsEnabled)
+      : getPersistedAccountingFiguresEnabled();
+  const resolvedPositiveColor =
+    data.positiveFigureColor || getPersistedPositiveFigureColor();
+  const resolvedNegativeColor =
+    data.negativeFigureColor || getPersistedNegativeFigureColor();
+
+  setPersistedThemeMode(resolvedThemeMode);
+  setPersistedColorTheme(resolvedColorTheme);
+  applyAccountingFigureColorsToDocument({
+    enabled: resolvedAccountingEnabled,
+    positiveColor: resolvedPositiveColor,
+    negativeColor: resolvedNegativeColor,
+  });
+
+  const rawCuts = data.customCuts ? JSON.parse(data.customCuts) : [];
+  const userDefinedCuts = Array.isArray(rawCuts)
+    ? rawCuts.filter((c: any) => c && !LEGACY_SEEDED_CUT_IDS.has(c.id))
+    : [];
+
+  const parsedIncomeCategories = data.incomeCategories
+    ? stripLegacyPredefinedList(
+        JSON.parse(data.incomeCategories),
+        LEGACY_PREDEFINED_INCOME_CATEGORIES
+      )
+    : [];
+  const parsedIncomeSources = data.incomeSources
+    ? stripLegacyPredefinedList(
+        JSON.parse(data.incomeSources),
+        LEGACY_PREDEFINED_INCOME_SOURCES
+      )
+    : [];
+  const parsedIncomeOrigins = data.incomeOrigins
+    ? stripLegacyPredefinedList(
+        JSON.parse(data.incomeOrigins),
+        LEGACY_PREDEFINED_INCOME_ORIGINS
+      )
+    : [];
+  const parsedAccountTypes = data.accountTypes
+    ? stripLegacyPredefinedList(
+        JSON.parse(data.accountTypes),
+        LEGACY_PREDEFINED_ACCOUNT_TYPES
+      )
+    : [];
+
+  return {
+    userId,
+    currency: data.currency || 'GHS',
+    totalsCurrencyMode: data.totalsCurrencyMode === 'original' ? 'original' : 'base',
+    fxRateSource: data.fxRateSource === 'bog' ? 'bog' : 'market',
+    themeMode: resolvedThemeMode,
+    colorTheme: resolvedColorTheme,
+    accountingFigureColorsEnabled: resolvedAccountingEnabled,
+    positiveFigureColor: resolvedPositiveColor,
+    negativeFigureColor: resolvedNegativeColor,
+    subscriptionFee: Number(data.subscriptionFee ?? 0),
+    dataBundleFee: Number(data.dataBundleFee ?? 0),
+    projectBuildingsRate: Number(data.projectBuildingsRate ?? 0),
+    customCuts: userDefinedCuts,
+    savingsBuckets: data.savingsBuckets ? JSON.parse(data.savingsBuckets) : DEFAULT_USER_SETTINGS.savingsBuckets,
+    quarterlyRates: data.quarterlyRates ? JSON.parse(data.quarterlyRates) : DEFAULT_USER_SETTINGS.quarterlyRates,
+    incomeCategories: parsedIncomeCategories,
+    incomeSources: parsedIncomeSources,
+    incomeOrigins: parsedIncomeOrigins,
+    incomeSourceIcons: data.incomeSourceIcons ? JSON.parse(data.incomeSourceIcons) : {},
+    incomeOriginIcons: data.incomeOriginIcons ? JSON.parse(data.incomeOriginIcons) : {},
+    expenseCategories: data.expenseCategories ? JSON.parse(data.expenseCategories) : [],
+    expenseCategoryPreferences: data.expenseCategoryPreferences ? JSON.parse(data.expenseCategoryPreferences) : [],
+    vaultCustodianAccounts: data.vaultCustodianAccounts ? JSON.parse(data.vaultCustodianAccounts) : {},
+    accountTypes: parsedAccountTypes,
+    defaultAccountId: data.defaultAccountId || DEFAULT_USER_SETTINGS.defaultAccountId,
+    askNetIncomeTransfer:
+      data.askNetIncomeTransfer !== undefined
+        ? Boolean(data.askNetIncomeTransfer)
+        : DEFAULT_USER_SETTINGS.askNetIncomeTransfer,
+    defaultNetIncomeAccountId:
+      data.defaultNetIncomeAccountId !== undefined
+        ? String(data.defaultNetIncomeAccountId)
+        : DEFAULT_USER_SETTINGS.defaultNetIncomeAccountId,
+    autoDebitSavingsVaults:
+      data.autoDebitSavingsVaults !== undefined
+        ? Boolean(data.autoDebitSavingsVaults)
+        : DEFAULT_USER_SETTINGS.autoDebitSavingsVaults,
+    biometricLockEnabled: Boolean(data.biometricLockEnabled),
+    biometricLockOnResume:
+      data.biometricLockOnResume !== undefined
+        ? Boolean(data.biometricLockOnResume)
+        : true,
+    updatedAt: data.updatedAt || new Date().toISOString(),
+  };
+}
+
+/**
+ * Real-time subscription to UserSettings so changes made on one device (categories, icons,
+ * FX provider, vault rates, deductions, currency) reflect immediately on every signed-in device.
+ */
+export function subscribeToUserSettings(
+  userId: string,
+  onData: (settings: UserSettings) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `users/${userId}/settings/config`;
+  const ref = doc(db, 'users', userId, 'settings', 'config');
+
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      try {
+        const hydrated = hydrateUserSettingsFromDocData(userId, snap.data());
+        setLocalData('settings', hydrated, userId);
+        onData(hydrated);
+      } catch (err: any) {
+        console.warn(`Error parsing live settings snapshot on ${path}:`, err?.message || err);
+      }
+    },
+    (error) => {
+      if (isFirestoreOffline(error)) {
+        if (onError) onError(error);
+        return;
+      }
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  );
+}
+
+/**
+ * Forces a lightweight server-truth check when a device resumes from background or reconnects,
+ * ensuring pending local writes flush and Firestore remains the single source of truth.
+ */
+export async function forceRefreshSettingsFromServer(
+  userId: string
+): Promise<UserSettings | null> {
+  if (!userId || userId === 'guest_user' || userId === 'default_user') return null;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+  try {
+    await Promise.race([
+      waitForPendingWrites(db),
+      new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+    ]);
+    const snap = await getDocFromServer(doc(db, 'users', userId, 'settings', 'config'));
+    if (snap.exists()) {
+      const hydrated = hydrateUserSettingsFromDocData(userId, snap.data());
+      setLocalData('settings', hydrated, userId);
+      return hydrated;
+    }
+  } catch {
+    // Non-blocking fallback when offline or behind restricted proxy
+  }
+  return null;
+}
+
 export async function fetchUserSettings(userId: string): Promise<UserSettings> {
   const path = `users/${userId}/settings/config`;
   try {
     const snap = await getDoc(doc(db, 'users', userId, 'settings', 'config'));
     if (snap.exists()) {
-      const data = snap.data();
-      const resolvedThemeMode = data.themeMode || getPersistedThemeMode();
-      const resolvedColorTheme = data.colorTheme || getPersistedColorTheme();
-      const resolvedAccountingEnabled =
-        data.accountingFigureColorsEnabled !== undefined
-          ? Boolean(data.accountingFigureColorsEnabled)
-          : getPersistedAccountingFiguresEnabled();
-      const resolvedPositiveColor =
-        data.positiveFigureColor || getPersistedPositiveFigureColor();
-      const resolvedNegativeColor =
-        data.negativeFigureColor || getPersistedNegativeFigureColor();
-
-      setPersistedThemeMode(resolvedThemeMode);
-      setPersistedColorTheme(resolvedColorTheme);
-      applyAccountingFigureColorsToDocument({
-        enabled: resolvedAccountingEnabled,
-        positiveColor: resolvedPositiveColor,
-        negativeColor: resolvedNegativeColor,
-      });
-
-      const rawCuts = data.customCuts ? JSON.parse(data.customCuts) : [];
-      const userDefinedCuts = Array.isArray(rawCuts)
-        ? rawCuts.filter((c: any) => c && !LEGACY_SEEDED_CUT_IDS.has(c.id))
-        : [];
-
-      const parsedIncomeCategories = data.incomeCategories
-        ? stripLegacyPredefinedList(
-            JSON.parse(data.incomeCategories),
-            LEGACY_PREDEFINED_INCOME_CATEGORIES
-          )
-        : [];
-      const parsedIncomeSources = data.incomeSources
-        ? stripLegacyPredefinedList(
-            JSON.parse(data.incomeSources),
-            LEGACY_PREDEFINED_INCOME_SOURCES
-          )
-        : [];
-      const parsedIncomeOrigins = data.incomeOrigins
-        ? stripLegacyPredefinedList(
-            JSON.parse(data.incomeOrigins),
-            LEGACY_PREDEFINED_INCOME_ORIGINS
-          )
-        : [];
-      const parsedAccountTypes = data.accountTypes
-        ? stripLegacyPredefinedList(
-            JSON.parse(data.accountTypes),
-            LEGACY_PREDEFINED_ACCOUNT_TYPES
-          )
-        : [];
-
-      const result: UserSettings = {
-        userId,
-        currency: data.currency || 'GHS',
-        totalsCurrencyMode: data.totalsCurrencyMode === 'original' ? 'original' : 'base',
-        fxRateSource: data.fxRateSource === 'bog' ? 'bog' : 'market',
-        themeMode: resolvedThemeMode,
-        colorTheme: resolvedColorTheme,
-        accountingFigureColorsEnabled: resolvedAccountingEnabled,
-        positiveFigureColor: resolvedPositiveColor,
-        negativeFigureColor: resolvedNegativeColor,
-        subscriptionFee: Number(data.subscriptionFee ?? 0),
-        dataBundleFee: Number(data.dataBundleFee ?? 0),
-        projectBuildingsRate: Number(data.projectBuildingsRate ?? 0),
-        customCuts: userDefinedCuts,
-        savingsBuckets: data.savingsBuckets ? JSON.parse(data.savingsBuckets) : DEFAULT_USER_SETTINGS.savingsBuckets,
-        quarterlyRates: data.quarterlyRates ? JSON.parse(data.quarterlyRates) : DEFAULT_USER_SETTINGS.quarterlyRates,
-        incomeCategories: parsedIncomeCategories,
-        incomeSources: parsedIncomeSources,
-        incomeOrigins: parsedIncomeOrigins,
-        incomeSourceIcons: data.incomeSourceIcons ? JSON.parse(data.incomeSourceIcons) : {},
-        incomeOriginIcons: data.incomeOriginIcons ? JSON.parse(data.incomeOriginIcons) : {},
-        expenseCategories: data.expenseCategories ? JSON.parse(data.expenseCategories) : [],
-        expenseCategoryPreferences: data.expenseCategoryPreferences ? JSON.parse(data.expenseCategoryPreferences) : [],
-        vaultCustodianAccounts: data.vaultCustodianAccounts ? JSON.parse(data.vaultCustodianAccounts) : {},
-        accountTypes: parsedAccountTypes,
-        defaultAccountId: data.defaultAccountId || DEFAULT_USER_SETTINGS.defaultAccountId,
-        askNetIncomeTransfer:
-          data.askNetIncomeTransfer !== undefined
-            ? Boolean(data.askNetIncomeTransfer)
-            : DEFAULT_USER_SETTINGS.askNetIncomeTransfer,
-        defaultNetIncomeAccountId:
-          data.defaultNetIncomeAccountId !== undefined
-            ? String(data.defaultNetIncomeAccountId)
-            : DEFAULT_USER_SETTINGS.defaultNetIncomeAccountId,
-        autoDebitSavingsVaults:
-          data.autoDebitSavingsVaults !== undefined
-            ? Boolean(data.autoDebitSavingsVaults)
-            : DEFAULT_USER_SETTINGS.autoDebitSavingsVaults,
-        biometricLockEnabled: Boolean(data.biometricLockEnabled),
-        biometricLockOnResume:
-          data.biometricLockOnResume !== undefined
-            ? Boolean(data.biometricLockOnResume)
-            : true,
-        updatedAt: data.updatedAt || new Date().toISOString(),
-      };
+      const result = hydrateUserSettingsFromDocData(userId, snap.data());
       setLocalData('settings', result, userId);
       syncAuthenticatedCloudSnapshotToBackend(userId, { settings: result });
       return result;
