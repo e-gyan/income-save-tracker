@@ -819,12 +819,12 @@ export const DriveAlignmentModal: React.FC<DriveAlignmentModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4 backdrop-blur-xs overflow-hidden overscroll-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="drive-alignment-title"
     >
-      <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-2xl">
+      <div className="flex h-[90dvh] sm:h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-2xl">
         {/* Top Modal Header */}
         <div className="flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 px-4 py-3.5 sm:px-6">
           <div className="min-w-0">

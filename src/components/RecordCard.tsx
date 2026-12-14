@@ -259,11 +259,11 @@ export const ExpenseDetailPopupModal: React.FC<ExpenseDetailPopupModalProps> = (
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md max-h-[88dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4 my-auto"
+        className="w-full max-w-md max-h-[86dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -570,11 +570,11 @@ export const TransferDetailPopupModal: React.FC<
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md max-h-[88dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4 my-auto"
+        className="w-full max-w-md max-h-[86dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -764,11 +764,11 @@ export const IncomeDetailPopupModal: React.FC<IncomeDetailPopupModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[88dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4 my-auto"
+        className="w-full max-w-lg max-h-[86dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

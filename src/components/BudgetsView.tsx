@@ -1730,11 +1730,11 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
       {/* Clickable Budget / Goal Options Pop-up Modal */}
       {activeModalEvaluated && (
         <div
-          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
           onClick={() => setActiveModalBudgetId(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[90vh] my-auto"
+            className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[90dvh] sm:max-h-[90vh]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}

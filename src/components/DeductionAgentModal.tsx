@@ -626,11 +626,11 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-2.5 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl h-[86dvh] sm:h-[84vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden my-auto"
+        className="w-full sm:max-w-3xl h-[88dvh] sm:h-[84vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Minimalist Agent Header */}

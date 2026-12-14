@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.29.0`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.29.1`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, progressive budgeting and savings goals, flexible multi-currency FX management, Google Drive spreadsheet alignment and reconciliation, high-reasoning AI assistance, biometric security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -33,7 +33,7 @@
   - Activates only the 1 to 2 relevant skills on demand from 7 built-in skills (Affordability and Budget Guard, FX and Multi-Currency Advisor, Cash Flow and Runway Audit, Savings Vaults and Earnings, Spending and Recurring Optimizer, Record and Deduction Automation, and App Navigation and Workflows), showing active skill badges, actionable buttons, and strict out-of-context protection.
 - **Real-Time Multi-Device Sync and Fluid Mobile Navigation**:
   - Uses Cloud Firestore as the single source of truth with real-time `onSnapshot` listeners across all 6 data paths (`settings`, `accounts`, `incomes`, `expenses`, `transfers`, and `budgets`), automatic resume/reconnect server checks, optimistic saves, and a Retry Save safeguard.
-  - Delivers `0ms` synchronous menu tap highlights, velocity-aware directional swipe navigation between menu tabs, `dd/mm/yyyy` date presets (including **Today** and **Custom Dates**), and session/Back-Forward state restoration.
+  - Delivers `0ms` synchronous menu tap highlights, velocity-aware directional swipe navigation between menu tabs, viewport-locked mobile pop-up modals that stay anchored without drifting while scrolling across all menus, `dd/mm/yyyy` date presets (including **Today** and **Custom Dates**), and session/Back-Forward state restoration.
 - **Customization, Imports, Drive Alignment, and Enterprise Security**:
   - Mobile-friendly categorized **IconPickerModal** blended with subcategory and theme colors for editing and proposing icons across Expense Subcategories, Income Sources, and Sources / Origins, plus 11 app color palettes and light/dark/scheduled themes.
   - CSV/Excel file import, Google Drive side-by-side reconciliation with Auto-map subcategories, targeted batch restore, WebAuthn biometric lock with backup passcode, Firebase ID token verification, pre-AI PII redaction, last-4 account number masking, strict Firestore `hasOnly` security rules, and full local cache wipe on sign-out.

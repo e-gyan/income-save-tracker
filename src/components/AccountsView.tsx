@@ -2915,7 +2915,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Pop-Up Modal: Debit or Credit Savings Vault (Mobile-First Bottom Sheet) */}
       {creditVaultAccount && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
           onClick={() => setCreditVaultAccount(null)}
         >
           <div
@@ -3589,7 +3589,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Multi-Vault Group Credit, Interest Earnings, and Debit Modal */}
       {isMultiVaultBatchOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
           onClick={() => setIsMultiVaultBatchOpen(false)}
         >
           <div
@@ -3949,7 +3949,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Pop-Up Account History Modal (Mobile-First Bottom Sheet) */}
       {selectedHistorySummary && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
           onClick={() => setHistoryModalAccountId(null)}
         >
           <div
@@ -4829,11 +4829,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Pop-Up Edit Account Modal */}
       {editingAccount && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
           onClick={() => setEditingAccount(null)}
         >
           <div
-            className="w-full max-w-md max-h-[88dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl my-auto"
+            className="w-full sm:max-w-md max-h-[90dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-t-2xl sm:rounded-xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3.5 mb-4">

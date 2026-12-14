@@ -512,8 +512,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Firebase Authentication Diagnostic & Setup Modal */}
       {authDiagnostic && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4 backdrop-blur-xs overflow-hidden overscroll-none">
+          <div className="w-full max-w-lg max-h-[86dvh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="inline-block rounded-md bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-800">
