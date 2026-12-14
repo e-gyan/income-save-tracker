@@ -30,6 +30,8 @@ import {
   formatTotalByCurrencyMode,
   getSecondaryCurrencyModeCaption,
   getManualSavingsVaultTransfersBreakdown,
+  calculatePeriodSavingsSummary,
+  isVaultInterestEarningsRecord,
 } from '../lib/calculations.ts';
 import { evaluateAllBudgets } from '../lib/budgetCalculations.ts';
 import {
@@ -580,13 +582,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       const { baseAmount: amt, accountAmount, accountCurrency } =
         getExpenseNativeAndBaseAmount(exp, settings, accounts, fxSnapshot);
       const isVaultCredit = exp.vaultAction === 'credit';
+      const isVaultEarnings = isVaultInterestEarningsRecord(exp);
 
       if (exp.accountId && pillarTotals.has(exp.accountId)) {
         const prevPillar = pillarTotals.get(exp.accountId)!;
         pillarTotals.set(exp.accountId, {
           ...prevPillar,
           causeCreditsOut: isVaultCredit
-            ? Math.max(0, Math.round((prevPillar.causeCreditsOut - amt) * 100) / 100)
+            ? isVaultEarnings
+              ? prevPillar.causeCreditsOut
+              : Math.max(0, Math.round((prevPillar.causeCreditsOut - amt) * 100) / 100)
             : Math.round((prevPillar.causeCreditsOut + amt) * 100) / 100,
         });
       }
@@ -822,9 +827,19 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       }
     }
 
+    const periodSavings = calculatePeriodSavingsSummary({
+      incomes,
+      expenses,
+      transfers,
+      accounts,
+      settings,
+      fxSnapshot,
+    });
+
     totalGross = Math.round(totalGross * 100) / 100;
     totalDeductions = Math.round(totalDeductions * 100) / 100;
-    totalSavingsSplitRouted = Math.round(totalSavingsSplitRouted * 100) / 100;
+    // Align Savings Accumulated strictly with Overview and Expenses (includes income savings, manual vault transfers, and interest earned)
+    totalSavingsSplitRouted = periodSavings.totalSavingsAccumulated;
     totalDeductionExpenses = Math.round(totalDeductionExpenses * 100) / 100;
     totalRecordedExpenses = Math.round(totalRecordedExpenses * 100) / 100;
     const totalAllExpenses =
@@ -975,8 +990,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       totalGross,
       totalDeductions,
       totalSavingsSplitRouted,
-      manualVaultTransferCount: manualVaultBreakdown.manualToVaultCount,
-      manualVaultTransferNet: manualVaultBreakdown.netManualToVaultBase,
+      baseSavingsAccumulated: periodSavings.baseSavingsAccumulated,
+      vaultDeployedTotal: periodSavings.vaultDeployedTotal,
+      netVaultDeployedTotal: periodSavings.netVaultDeployedTotal,
+      vaultEarnedTotal: periodSavings.vaultEarnedTotal,
+      vaultCreditedTotal: periodSavings.vaultCreditedTotal,
+      manualVaultTransferCount: periodSavings.manualVaultTransferCount,
+      manualVaultTransferNet: periodSavings.manualVaultTransferNet,
       totalDeductionExpenses,
       totalRecordedExpenses,
       totalAllExpenses,
@@ -1015,10 +1035,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         allExpensesByCurrencyMap,
         currency
       ),
-      savingsByCurrency: mapToCurrencyBucketTotals(
-        savingsByCurrencyMap,
-        currency
-      ),
+      savingsByCurrency: periodSavings.savingsByCurrency,
     };
   }, [
     incomes,
@@ -1807,6 +1824,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   analytics.manualVaultTransferCount === 1 ? '' : 's'
                 }`
               : ''}
+          </div>
+          <div className="mt-1 text-[11px] font-medium text-slate-500 break-words">
+            Deployed {formatAmount(analytics.vaultDeployedTotal, currency)} ·{' '}
+            <span className="text-emerald-700 font-semibold">
+              Interest Earned +{formatAmount(analytics.vaultEarnedTotal, currency)}
+            </span>
           </div>
         </div>
 
@@ -4030,6 +4053,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               {isVaultsCollapsed && (
                 <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 tabular-nums">
                   {savingsSummaries.length} vaults · {formatAmount(analytics.totalSavingsSplitRouted, currency)}
+                  {analytics.vaultDeployedTotal > 0
+                    ? ` · Deployed ${formatAmount(analytics.vaultDeployedTotal, currency)}`
+                    : ''}
+                  {analytics.vaultEarnedTotal > 0
+                    ? ` · Earned +${formatAmount(analytics.vaultEarnedTotal, currency)}`
+                    : ''}
                 </span>
               )}
             </div>

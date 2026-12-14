@@ -26,6 +26,7 @@ import {
   mapToCurrencyBucketTotals,
   formatTotalByCurrencyMode,
   getSecondaryCurrencyModeCaption,
+  calculatePeriodSavingsSummary,
 } from '../lib/calculations.ts';
 import {
   SUPPORTED_CURRENCIES,
@@ -724,6 +725,19 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
     fxSnapshot,
   ]);
 
+  const periodSavingsSummary = useMemo(
+    () =>
+      calculatePeriodSavingsSummary({
+        incomes,
+        expenses,
+        transfers,
+        accounts,
+        settings,
+        fxSnapshot,
+      }),
+    [incomes, expenses, transfers, accounts, settings, fxSnapshot]
+  );
+
   const {
     totalExpensesAmount,
     totalDeductionExpensesAmount,
@@ -896,50 +910,33 @@ export const FlexibleExpensesView: React.FC<FlexibleExpensesViewProps> = ({
           )}
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs text-slate-500">Net Savings Deployed to Causes</div>
-          <div
-            className={`mt-1 font-mono text-xl font-bold tabular-nums break-words ${
-              totalVaultCausesAmount > 0 ? 'text-rose-600' : 'text-emerald-700'
-            }`}
-          >
+          <div className="text-xs text-slate-500">Savings Accumulated and Deployed</div>
+          <div className="mt-1 font-mono text-xl font-bold text-emerald-700 tabular-nums break-words">
             {formatTotalByCurrencyMode(
-              Math.abs(totalVaultCausesAmount),
-              vaultCausesByCurrency.map((b) => ({
-                ...b,
-                amount: Math.abs(b.amount),
-              })),
+              periodSavingsSummary.totalSavingsAccumulated,
+              periodSavingsSummary.savingsByCurrency,
               settings
             )}
           </div>
           {getSecondaryCurrencyModeCaption(
-            Math.abs(totalVaultCausesAmount),
-            vaultCausesByCurrency.map((b) => ({
-              ...b,
-              amount: Math.abs(b.amount),
-            })),
+            periodSavingsSummary.totalSavingsAccumulated,
+            periodSavingsSummary.savingsByCurrency,
             settings
           ) && (
             <div className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums break-words">
               {getSecondaryCurrencyModeCaption(
-                Math.abs(totalVaultCausesAmount),
-                vaultCausesByCurrency.map((b) => ({
-                  ...b,
-                  amount: Math.abs(b.amount),
-                })),
+                periodSavingsSummary.totalSavingsAccumulated,
+                periodSavingsSummary.savingsByCurrency,
                 settings
               )}
             </div>
           )}
-          {totalVaultCreditedAmount > 0 && (
-            <div className="mt-1 text-[11px] font-medium text-slate-500 break-words">
-              Deployed {formatAmount(totalVaultDeployedAmount, currency)} ·{' '}
-              <span className="text-emerald-700 font-semibold">
-                {totalVaultEarnedAmount > 0
-                  ? `Earned +${formatAmount(totalVaultEarnedAmount, currency)}`
-                  : `Credited +${formatAmount(totalVaultCreditedAmount, currency)}`}
-              </span>
-            </div>
-          )}
+          <div className="mt-1 text-[11px] font-medium text-slate-500 break-words">
+            Deployed {formatAmount(periodSavingsSummary.vaultDeployedTotal, currency)} ·{' '}
+            <span className="text-emerald-700 font-semibold">
+              Interest Earned +{formatAmount(periodSavingsSummary.vaultEarnedTotal, currency)}
+            </span>
+          </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-xs text-slate-500">Expense Entries</div>

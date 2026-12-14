@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.29.1';
+export const APP_VERSION = '4.29.2';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.29.2',
+    date: '2026-12-14',
+    summary:
+      'Unified Savings Accumulated, Deployed to Causes (whether spent/active or returned), and Interest Earned into a single canonical period calculation across Overview, Expenses, and Analytics so all three menus display identical figures for any selected date range.',
+  },
   {
     version: '4.29.1',
     date: '2026-12-14',
@@ -4097,6 +4103,155 @@ export function calculateAccountSummaries(
     transferredSavingsByCurrency: mapToCurrencyBucketTotals(
       savByCurrMap,
       sysCurr
+    ),
+  };
+}
+
+export interface PeriodSavingsSummary {
+  incomeSavings: number;
+  manualVaultTransferNet: number;
+  manualVaultTransferCount: number;
+  baseSavingsAccumulated: number;
+  totalSavingsAccumulated: number;
+  vaultDeployedTotal: number;
+  vaultPrincipalReturnedTotal: number;
+  netVaultDeployedTotal: number;
+  vaultCreditedTotal: number;
+  vaultEarnedTotal: number;
+  savingsByCurrency: CurrencyBucketTotal[];
+  vaultDeployedByCurrency: CurrencyBucketTotal[];
+}
+
+export function isVaultInterestEarningsRecord(exp: FlexibleExpense): boolean {
+  if (exp.vaultAction !== 'credit') return false;
+  const sub = (exp.subcategory || '').toLowerCase();
+  const rec = (exp.recipient || '').toLowerCase();
+  const notes = (exp.notes || '').toLowerCase();
+  return (
+    !exp.linkedExpenseId ||
+    sub.includes('earning') ||
+    sub.includes('interest') ||
+    rec.startsWith('earnings') ||
+    notes.includes('interest and earnings')
+  );
+}
+
+/**
+ * Single canonical savings summary for any selected date period so Overview,
+ * Expenses, and Analytics always display the exact same Savings Accumulated,
+ * Deployed to Causes (whether still active or returned), and Interest Earned figures.
+ */
+export function calculatePeriodSavingsSummary(params: {
+  incomes: IncomeReceipt[];
+  expenses: FlexibleExpense[];
+  transfers: AccountTransfer[];
+  accounts: FinancialAccount[];
+  settings: UserSettings;
+  fxSnapshot?: MarketFxSnapshot | null;
+}): PeriodSavingsSummary {
+  const { incomes, expenses, transfers, accounts, settings, fxSnapshot } = params;
+  const currency = (settings.currency || 'GHS').toUpperCase();
+  const savingsByCurrMap = new Map<string, number>();
+  const deployedByCurrMap = new Map<string, number>();
+
+  let incomeSavings = 0;
+  for (const inc of incomes) {
+    const { currency: incCurr } = getIncomeBaseGross(
+      inc,
+      settings,
+      accounts,
+      fxSnapshot
+    );
+    const deds = getEffectiveIncomeDeductions(inc, settings);
+    for (const d of deds) {
+      if (!isSavingsDeduction(d)) continue;
+      const nativeDedAmt = Number(d.amount) || 0;
+      const baseDedAmt =
+        incCurr === currency
+          ? nativeDedAmt
+          : convertCurrency2dp(nativeDedAmt, incCurr, currency, fxSnapshot)
+              .convertedAmount;
+      incomeSavings += baseDedAmt;
+      addCurrencyBucketAmount(savingsByCurrMap, incCurr, nativeDedAmt);
+    }
+  }
+  incomeSavings = roundTo2Decimals(incomeSavings);
+
+  const manualVaultBreakdown = getManualSavingsVaultTransfersBreakdown(
+    transfers,
+    accounts,
+    settings,
+    incomes,
+    fxSnapshot
+  );
+  for (const [mCurr, mAmt] of manualVaultBreakdown.netByCurrencyMap.entries()) {
+    addCurrencyBucketAmount(savingsByCurrMap, mCurr, mAmt);
+  }
+
+  const vaultIdSet = new Set(
+    accounts
+      .filter((a) => isSavingsVaultAccount(a, settings))
+      .map((a) => a.id)
+  );
+
+  let vaultDeployedTotal = 0;
+  let vaultPrincipalReturnedTotal = 0;
+  let vaultCreditedTotal = 0;
+  let vaultEarnedTotal = 0;
+
+  for (const e of expenses) {
+    if (e.id.startsWith('exp_cut_') || e.id.startsWith('exp_ded_')) continue;
+    const { baseAmount, accountAmount, accountCurrency } =
+      getExpenseNativeAndBaseAmount(e, settings, accounts, fxSnapshot);
+
+    if (e.vaultAction === 'credit') {
+      vaultCreditedTotal += baseAmount;
+      if (isVaultInterestEarningsRecord(e)) {
+        vaultEarnedTotal += baseAmount;
+        addCurrencyBucketAmount(savingsByCurrMap, accountCurrency, accountAmount);
+      } else {
+        vaultPrincipalReturnedTotal += baseAmount;
+      }
+    } else if (
+      e.vaultAction === 'debit' ||
+      (e.accountId && vaultIdSet.has(e.accountId))
+    ) {
+      vaultDeployedTotal += baseAmount;
+      addCurrencyBucketAmount(deployedByCurrMap, accountCurrency, accountAmount);
+    }
+  }
+
+  vaultDeployedTotal = roundTo2Decimals(vaultDeployedTotal);
+  vaultPrincipalReturnedTotal = roundTo2Decimals(vaultPrincipalReturnedTotal);
+  vaultCreditedTotal = roundTo2Decimals(vaultCreditedTotal);
+  vaultEarnedTotal = roundTo2Decimals(vaultEarnedTotal);
+  const netVaultDeployedTotal = Math.max(
+    0,
+    roundTo2Decimals(vaultDeployedTotal - vaultPrincipalReturnedTotal)
+  );
+
+  const baseSavingsAccumulated = roundTo2Decimals(
+    incomeSavings + manualVaultBreakdown.netManualToVaultBase
+  );
+  const totalSavingsAccumulated = roundTo2Decimals(
+    baseSavingsAccumulated + vaultEarnedTotal
+  );
+
+  return {
+    incomeSavings,
+    manualVaultTransferNet: manualVaultBreakdown.netManualToVaultBase,
+    manualVaultTransferCount: manualVaultBreakdown.manualToVaultCount,
+    baseSavingsAccumulated,
+    totalSavingsAccumulated,
+    vaultDeployedTotal,
+    vaultPrincipalReturnedTotal,
+    netVaultDeployedTotal,
+    vaultCreditedTotal,
+    vaultEarnedTotal,
+    savingsByCurrency: mapToCurrencyBucketTotals(savingsByCurrMap, currency),
+    vaultDeployedByCurrency: mapToCurrencyBucketTotals(
+      deployedByCurrMap,
+      currency
     ),
   };
 }

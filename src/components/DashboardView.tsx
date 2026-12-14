@@ -25,7 +25,7 @@ import {
   getSecondaryCurrencyModeCaption,
   formatAccountCardBalanceByMode,
   resolveIntuitiveSubcategoryColor,
-  getManualSavingsVaultTransfersBreakdown,
+  calculatePeriodSavingsSummary,
 } from '../lib/calculations.ts';
 import {
   fetchMarketExchangeRates,
@@ -183,66 +183,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       addCurrencyBucketAmount(expensesByCurrMap, accountCurrency, accountAmount);
     }
 
-    // Track savings vault debits (deployed causes), principal returns, and interest/earnings separately
-    // so interest earnings are never treated as expenses or subtracted as negative spend.
-    let vaultDeployedTotal = 0;
-    let vaultPrincipalReturnedTotal = 0;
-    let vaultCreditedTotal = 0;
-    let vaultEarnedTotal = 0;
-    const vaultIdSet = new Set(
-      accounts
-        .filter((a) => isSavingsVaultAccount(a, settings))
-        .map((a) => a.id)
-    );
-    for (const e of expenses) {
-      const { baseAmount, accountAmount, accountCurrency } =
-        getExpenseNativeAndBaseAmount(e, settings, accounts, fxSnapshot);
-      if (e.vaultAction === 'credit') {
-        vaultCreditedTotal += baseAmount;
-        const isEarningsEntry =
-          !e.linkedExpenseId ||
-          (e.subcategory || '').toLowerCase().includes('earning') ||
-          (e.subcategory || '').toLowerCase().includes('interest') ||
-          (e.recipient || '').toLowerCase().startsWith('earnings');
-        if (isEarningsEntry) {
-          vaultEarnedTotal += baseAmount;
-          addCurrencyBucketAmount(savingsByCurrMap, accountCurrency, accountAmount);
-        } else {
-          vaultPrincipalReturnedTotal += baseAmount;
-        }
-      } else if (e.accountId && vaultIdSet.has(e.accountId)) {
-        vaultDeployedTotal += baseAmount;
-      }
-    }
-    vaultDeployedTotal = Math.round(vaultDeployedTotal * 100) / 100;
-    vaultPrincipalReturnedTotal = Math.round(vaultPrincipalReturnedTotal * 100) / 100;
-    vaultCreditedTotal = Math.round(vaultCreditedTotal * 100) / 100;
-    vaultEarnedTotal = Math.round(vaultEarnedTotal * 100) / 100;
-    const netVaultDeployedTotal = Math.max(
-      0,
-      Math.round((vaultDeployedTotal - vaultPrincipalReturnedTotal) * 100) / 100
-    );
-    const manualVaultBreakdown = getManualSavingsVaultTransfersBreakdown(
+    // Single canonical period savings summary matching Analytics and Expenses 1-to-1
+    const periodSavings = calculatePeriodSavingsSummary({
+      incomes,
+      expenses,
       transfers,
       accounts,
       settings,
-      incomes,
-      fxSnapshot
-    );
-
-    const incomeSavingsTotal = Math.round(totalSavings * 100) / 100;
-    for (const [mCurr, mAmt] of manualVaultBreakdown.netByCurrencyMap.entries()) {
-      addCurrencyBucketAmount(savingsByCurrMap, mCurr, mAmt);
-    }
+      fxSnapshot,
+    });
+    const incomeSavingsTotal = periodSavings.incomeSavings;
+    const baseSavingsAccumulated = periodSavings.baseSavingsAccumulated;
+    totalSavings = periodSavings.totalSavingsAccumulated;
+    const vaultDeployedTotal = periodSavings.vaultDeployedTotal;
+    const netVaultDeployedTotal = periodSavings.netVaultDeployedTotal;
+    const vaultCreditedTotal = periodSavings.vaultCreditedTotal;
+    const vaultEarnedTotal = periodSavings.vaultEarnedTotal;
 
     totalGross = Math.round(totalGross * 100) / 100;
     totalDeductions = Math.round(totalDeductions * 100) / 100;
-    const baseSavingsAccumulated =
-      Math.round(
-        (incomeSavingsTotal + manualVaultBreakdown.netManualToVaultBase) * 100
-      ) / 100;
-    totalSavings =
-      Math.round((baseSavingsAccumulated + vaultEarnedTotal) * 100) / 100;
     const otherDeductions = Math.max(
       0,
       Math.round((totalDeductions - incomeSavingsTotal) * 100) / 100
@@ -269,8 +228,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       netVaultDeployedTotal,
       vaultCreditedTotal,
       vaultEarnedTotal,
-      manualVaultTransferCount: manualVaultBreakdown.manualToVaultCount,
-      manualVaultTransferNet: manualVaultBreakdown.netManualToVaultBase,
+      manualVaultTransferCount: periodSavings.manualVaultTransferCount,
+      manualVaultTransferNet: periodSavings.manualVaultTransferNet,
       otherDeductions,
       totalAllExpenses,
       totalExpensesCount: manualExpensesOnly.length + deductionExpenses.length,
@@ -281,7 +240,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       otherRate,
       totalDeductionItemsCount,
       grossByCurrency: mapToCurrencyBucketTotals(grossByCurrMap, currency),
-      savingsByCurrency: mapToCurrencyBucketTotals(savingsByCurrMap, currency),
+      savingsByCurrency: periodSavings.savingsByCurrency,
       expensesByCurrency: mapToCurrencyBucketTotals(expensesByCurrMap, currency),
     };
   }, [incomes, expenses, transfers, settings, accounts, currency, fxSnapshot]);
@@ -477,30 +436,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 }`
               : ''}
           </div>
-          {(incomeMetrics.vaultEarnedTotal > 0 ||
-            incomeMetrics.netVaultDeployedTotal > 0 ||
-            incomeMetrics.vaultCreditedTotal > 0) && (
-            <div className="mt-1 text-[11px] font-medium text-slate-500 break-words">
-              {incomeMetrics.netVaultDeployedTotal > 0
-                ? `Deployed ${formatAmount(incomeMetrics.netVaultDeployedTotal, currency)}`
-                : `Accumulated ${formatAmount(incomeMetrics.baseSavingsAccumulated, currency)}`}
-              {incomeMetrics.vaultEarnedTotal > 0 ? (
-                <>
-                  {' · '}
-                  <span className="text-emerald-700 font-semibold">
-                    Earned +{formatAmount(incomeMetrics.vaultEarnedTotal, currency)}
-                  </span>
-                </>
-              ) : incomeMetrics.vaultCreditedTotal > 0 ? (
-                <>
-                  {' · '}
-                  <span className="text-emerald-700 font-semibold">
-                    Credited +{formatAmount(incomeMetrics.vaultCreditedTotal, currency)}
-                  </span>
-                </>
-              ) : null}
-            </div>
-          )}
+          <div className="mt-1 text-[11px] font-medium text-slate-500 break-words">
+            Deployed {formatAmount(incomeMetrics.vaultDeployedTotal, currency)} ·{' '}
+            <span className="text-emerald-700 font-semibold">
+              Interest Earned +{formatAmount(incomeMetrics.vaultEarnedTotal, currency)}
+            </span>
+          </div>
         </div>
       </div>
 

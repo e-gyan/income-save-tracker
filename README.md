@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.29.1`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.29.2`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, progressive budgeting and savings goals, flexible multi-currency FX management, Google Drive spreadsheet alignment and reconciliation, high-reasoning AI assistance, biometric security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -7,7 +7,7 @@
 ## 1. Core Features and Capabilities
 
 - **Overview and Accurate Savings Accounting**:
-  - Displays Total Balance across all accounts (independent of date filters), Total Income, Total Expenses, **Savings Accumulated** (aligned with Expenses and accurately counting vault interest earnings as positive income), and Allocation Flow.
+  - Displays Total Balance across all accounts (independent of date filters), Total Income, Total Expenses, **Savings Accumulated** (computed from one canonical period engine shared across Overview, Expenses, and Analytics, including amount deployed for savings causes whether spent or returned plus positive interest earned), and Allocation Flow.
   - Excludes vault credits and interest earnings from Recent Expenses so positive returns are never shown as negative spend.
 - **Income Logging and Automated Deductions**:
   - Supports single and batch income recording with customizable Income Sources, Sources / Origins, quarterly savings rate rules, and automated deduction splits across Savings Vaults.
