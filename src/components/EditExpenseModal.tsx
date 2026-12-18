@@ -23,6 +23,7 @@ import {
 } from '../lib/currencyService.ts';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '../lib/dateFilters.ts';
 import { learnSavingsVaultDebitAccount } from '../lib/deductionIntelligence.ts';
+import { ModalPortal } from './ModalPortal.tsx';
 
 interface EditExpenseModalProps {
   isOpen: boolean;
@@ -252,14 +253,19 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-0 sm:p-4 overflow-hidden overscroll-none"
-      onClick={onClose}
+    <ModalPortal
+      isOpen={isOpen}
+      onClose={onClose}
+      align="sheet"
+      zIndexClass="z-[75]"
+      backdropClassName="bg-slate-950/60 backdrop-blur-[2px]"
+      ariaLabel="Edit Expense Transaction"
     >
       <div
         className="w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2.5 sm:hidden" />
         {/* Sticky Modal Header */}
         <div className="shrink-0 flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3.5">
           <div className="min-w-0">
@@ -637,6 +643,6 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

@@ -42,6 +42,7 @@ import {
   ExpenseDetailPopupModal,
   TransferDetailPopupModal,
 } from './RecordCard.tsx';
+import { ModalPortal } from './ModalPortal.tsx';
 import {
   Target,
   Plus,
@@ -1577,7 +1578,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                     setActiveModalBudgetId(budget.id);
                   }
                 }}
-                className={`group rounded-2xl border p-4 sm:p-5 shadow-2xs transition-all text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                className={`group rounded-2xl border p-4 sm:p-5 shadow-2xs transition-all text-left cursor-pointer touch-manipulation select-none active:scale-[0.985] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                   isDisabledCard
                     ? 'bg-slate-50/90 border-slate-200/90 opacity-85 hover:opacity-100'
                     : 'bg-white border-slate-200/90 hover:border-slate-300 hover:shadow-md'
@@ -1729,49 +1730,55 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
 
       {/* Clickable Budget / Goal Options Pop-up Modal */}
       {activeModalEvaluated && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setActiveModalBudgetId(null)}
+        <ModalPortal
+          onClose={() => setActiveModalBudgetId(null)}
+          align="sheet"
+          zIndexClass="z-[60]"
+          ariaLabel={activeModalEvaluated.budget.name}
         >
           <div
             className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[90dvh] sm:max-h-[90vh]"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900 truncate">
-                    {activeModalEvaluated.budget.name}
-                  </h3>
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                      activeModalEvaluated.purposeType === 'goal'
-                        ? 'bg-indigo-50 text-indigo-700'
-                        : 'bg-emerald-50 text-emerald-700'
-                    }`}
-                  >
-                    {activeModalEvaluated.purposeType === 'goal'
-                      ? 'Goal'
-                      : 'Budget'}
-                  </span>
+            {/* Sticky Modal Header */}
+            <div className="shrink-0 border-b border-slate-100 bg-white px-5 pt-2.5 sm:pt-4 pb-3.5">
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2.5 sm:hidden" />
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-bold text-slate-900 truncate">
+                      {activeModalEvaluated.budget.name}
+                    </h3>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        activeModalEvaluated.purposeType === 'goal'
+                          ? 'bg-indigo-50 text-indigo-700'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {activeModalEvaluated.purposeType === 'goal'
+                        ? 'Goal'
+                        : 'Budget'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-500">
+                    {activeModalEvaluated.periodWindow.periodBadge} •{' '}
+                    {formatDateDDMMYYYY(
+                      activeModalEvaluated.periodWindow.startYmd
+                    )}{' '}
+                    –{' '}
+                    {formatDateDDMMYYYY(activeModalEvaluated.periodWindow.endYmd)}
+                  </p>
                 </div>
-                <p className="text-[11px] font-mono text-slate-500">
-                  {activeModalEvaluated.periodWindow.periodBadge} •{' '}
-                  {formatDateDDMMYYYY(
-                    activeModalEvaluated.periodWindow.startYmd
-                  )}{' '}
-                  –{' '}
-                  {formatDateDDMMYYYY(activeModalEvaluated.periodWindow.endYmd)}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveModalBudgetId(null)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 cursor-pointer shrink-0"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4 stroke-[2.5]" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveModalBudgetId(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="h-4 w-4 stroke-[2.5]" />
-              </button>
             </div>
 
             {/* Modal Body */}
@@ -2449,7 +2456,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Record Detail Pop-Up Modals */}

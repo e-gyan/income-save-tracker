@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { usePWAInstall, useOnlineStatus } from '../hooks/usePWAInstall.ts';
+import { ModalPortal } from './ModalPortal.tsx';
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'sidebar';
@@ -102,9 +103,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       )}
 
       {showGuideModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setShowGuideModal(false)}
+        <ModalPortal
+          onClose={() => setShowGuideModal(false)}
+          align="center"
+          zIndexClass="z-[70]"
+          ariaLabel="Install Save N Know on Your Phone"
         >
           <div
             className="w-full max-w-md max-h-[86dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4"
@@ -195,7 +198,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               Got It
             </button>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </>
   );

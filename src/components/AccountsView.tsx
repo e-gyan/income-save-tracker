@@ -47,6 +47,7 @@ import {
 import { getColorThemeConfig } from '../lib/colorThemes.ts';
 import { ActiveTab } from './Navigation.tsx';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal.tsx';
+import { ModalPortal } from './ModalPortal.tsx';
 import { FxRateSelector } from './FxRateSelector.tsx';
 import {
   RecordCard,
@@ -2793,8 +2794,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   return (
                     <div
                       key={s.account.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => setHistoryModalAccountId(s.account.id)}
-                      className="cursor-pointer rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 hover:border-slate-400 hover:shadow-xs transition-all flex items-center justify-between gap-3"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setHistoryModalAccountId(s.account.id);
+                        }
+                      }}
+                      className="cursor-pointer touch-manipulation select-none rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 hover:border-slate-400 hover:shadow-xs active:scale-[0.985] active:bg-slate-50/90 transition-all flex items-center justify-between gap-3"
                     >
                       <h3 className="font-display text-sm font-semibold text-slate-900 break-words min-w-0">
                         {s.account.name}
@@ -2881,8 +2890,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   return (
                     <div
                       key={s.account.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => setHistoryModalAccountId(s.account.id)}
-                      className="cursor-pointer rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 hover:border-slate-400 hover:shadow-xs transition-all flex items-center justify-between gap-3"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setHistoryModalAccountId(s.account.id);
+                        }
+                      }}
+                      className="cursor-pointer touch-manipulation select-none rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 hover:border-slate-400 hover:shadow-xs active:scale-[0.985] active:bg-slate-50/90 transition-all flex items-center justify-between gap-3"
                     >
                       <h3 className="font-display text-sm font-semibold text-slate-900 break-words min-w-0">
                         {getVaultCleanName(s.account.name)}
@@ -2914,9 +2931,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Pop-Up Modal: Debit or Credit Savings Vault (Mobile-First Bottom Sheet) */}
       {creditVaultAccount && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setCreditVaultAccount(null)}
+        <ModalPortal
+          onClose={() => setCreditVaultAccount(null)}
+          align="sheet"
+          zIndexClass="z-[65]"
+          backdropClassName="bg-slate-900/45 backdrop-blur-xs"
+          ariaLabel={
+            vaultModalMode === 'debit'
+              ? 'Debit Savings Vault'
+              : 'Credit Savings Vault'
+          }
         >
           <div
             className="w-full sm:max-w-lg max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
@@ -3583,14 +3607,17 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Multi-Vault Group Credit, Interest Earnings, and Debit Modal */}
       {isMultiVaultBatchOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setIsMultiVaultBatchOpen(false)}
+        <ModalPortal
+          onClose={() => setIsMultiVaultBatchOpen(false)}
+          align="sheet"
+          zIndexClass="z-[65]"
+          backdropClassName="bg-slate-900/45 backdrop-blur-xs"
+          ariaLabel="Group Credit, Interest Earnings, and Debit"
         >
           <div
             className="w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
@@ -3943,14 +3970,17 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               })()}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Pop-Up Account History Modal (Mobile-First Bottom Sheet) */}
       {selectedHistorySummary && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setHistoryModalAccountId(null)}
+        <ModalPortal
+          onClose={() => setHistoryModalAccountId(null)}
+          align="sheet"
+          zIndexClass="z-[60]"
+          backdropClassName="bg-slate-900/45 backdrop-blur-xs"
+          ariaLabel="Account history"
         >
           <div
             className="w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
@@ -4823,19 +4853,23 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Pop-Up Edit Account Modal */}
       {editingAccount && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setEditingAccount(null)}
+        <ModalPortal
+          onClose={() => setEditingAccount(null)}
+          align="sheet"
+          zIndexClass="z-[65]"
+          backdropClassName="bg-slate-900/40 backdrop-blur-xs"
+          ariaLabel="Edit Account"
         >
           <div
             className="w-full sm:max-w-md max-h-[90dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-t-2xl sm:rounded-xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
             <div className="flex items-center justify-between border-b border-slate-100 pb-3.5 mb-4">
               <h2 className="font-display text-base font-semibold text-slate-900">
                 Edit Account
@@ -5132,7 +5166,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Record Detail Pop-Up Modals */}

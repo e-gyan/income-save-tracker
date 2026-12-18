@@ -39,6 +39,7 @@ import {
   requestBackendManualTransferAutomation,
 } from '../lib/deductionIntelligence.ts';
 import { formatDateDDMMYYYY } from '../lib/dateFilters.ts';
+import { ModalPortal } from './ModalPortal.tsx';
 import {
   SUPPORTED_CURRENCIES,
   fetchMarketExchangeRates,
@@ -1330,14 +1331,17 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
 
       {/* 1. Transfer Fund Modal */}
       {activeModal === 'transfer' && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setActiveModal(null)}
+        <ModalPortal
+          onClose={() => setActiveModal(null)}
+          align="sheet"
+          zIndexClass="z-[65]"
+          ariaLabel="Transfer Fund"
         >
           <div
             className="w-full sm:max-w-md max-h-[90dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-base font-extrabold text-slate-900">
@@ -1806,25 +1810,28 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
                   {isSubmittingTransfer
                     ? 'Processing...'
                     : transferToSavingsVaults
-                    ? 'Transfer & Automate Vaults'
+                    ? 'Transfer and Automate Vaults'
                     : 'Record Transfer'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* 2. Quick Record Income Modal */}
       {activeModal === 'income' && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setActiveModal(null)}
+        <ModalPortal
+          onClose={() => setActiveModal(null)}
+          align="sheet"
+          zIndexClass="z-[65]"
+          ariaLabel="Record Income"
         >
           <div
             className="w-full sm:max-w-xl max-h-[90dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-base font-extrabold text-slate-900">
@@ -2592,19 +2599,22 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* 3. Quick Record Expense Modal */}
       {activeModal === 'expense' && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setActiveModal(null)}
+        <ModalPortal
+          onClose={() => setActiveModal(null)}
+          align="sheet"
+          zIndexClass="z-[65]"
+          ariaLabel="Record Expense"
         >
           <div
             className="w-full sm:max-w-md max-h-[90dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-base font-extrabold text-slate-900">
@@ -2970,7 +2980,7 @@ export const FloatingQuickActions: React.FC<FloatingQuickActionsProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </>
   );

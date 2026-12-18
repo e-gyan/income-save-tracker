@@ -34,6 +34,7 @@ import {
   CategoryIcon,
   resolveIconKeyForRecord,
 } from '../lib/categoryIcons.ts';
+import { ModalPortal } from './ModalPortal.tsx';
 
 export type RecordCardType = 'income' | 'expense' | 'transfer';
 
@@ -119,7 +120,7 @@ export const RecordCard: React.FC<RecordCardProps> = React.memo(({
           onClick();
         }
       }}
-      className={`group rounded-xl border border-slate-200/90 bg-white px-4 py-3 hover:border-slate-300 hover:shadow-xs transition-all cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-slate-900/15 ${className}`}
+      className={`group rounded-xl border border-slate-200/90 bg-white px-4 py-3 hover:border-slate-300 hover:shadow-xs active:scale-[0.985] active:bg-slate-50/90 transition-all cursor-pointer select-none touch-manipulation focus:outline-none focus:ring-2 focus:ring-slate-900/15 ${className}`}
     >
       {/* Top Row: Top-Left = Subcategory (with color-blended icon), Top-Right = Colored Amount */}
       <div className="flex items-start justify-between gap-3">
@@ -258,55 +259,63 @@ export const ExpenseDetailPopupModal: React.FC<ExpenseDetailPopupModalProps> = (
   );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
-      onClick={onClose}
+    <ModalPortal
+      onClose={onClose}
+      align="sheet"
+      zIndexClass="z-[70]"
+      ariaLabel="Expense details"
     >
       <div
-        className="w-full max-w-md max-h-[86dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
+        className="w-full sm:max-w-md max-h-[90dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                style={{
-                  color: subBadge.color,
-                  backgroundColor: subBadge.backgroundColor,
-                  borderColor: subBadge.borderColor,
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold"
-              >
+        {/* Sticky Modal Header */}
+        <div className="shrink-0 border-b border-slate-100 bg-white px-4 sm:px-5 pt-2.5 sm:pt-4 pb-3.5">
+          <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2.5 sm:hidden" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className="h-2 w-2 rounded-full shrink-0"
-                  style={{ backgroundColor: subColor }}
-                />
-                {subLabel}
-              </span>
-              <span className="rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-700">
-                {isDeductionDerived
-                  ? 'Income Deduction Expense'
-                  : isVault
-                  ? isCredit
-                    ? 'Vault Credit'
-                    : 'Vault Debit'
-                  : 'Expense'}
-              </span>
+                  style={{
+                    color: subBadge.color,
+                    backgroundColor: subBadge.backgroundColor,
+                    borderColor: subBadge.borderColor,
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold"
+                >
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: subColor }}
+                  />
+                  {subLabel}
+                </span>
+                <span className="rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-700">
+                  {isDeductionDerived
+                    ? 'Income Deduction Expense'
+                    : isVault
+                    ? isCredit
+                      ? 'Vault Credit'
+                      : 'Vault Debit'
+                    : 'Expense'}
+                </span>
+              </div>
+              <p className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
+                {formatDateTimeDDMMYYYY(expense.date, expense.createdAt)}
+              </p>
             </div>
-            <p className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
-              {formatDateTimeDDMMYYYY(expense.date, expense.createdAt)}
-            </p>
-          </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 shrink-0"
-          >
-            Close
-          </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 shrink-0"
+            >
+              Close
+            </button>
+          </div>
         </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y p-4 sm:p-5 space-y-4">
 
         {/* Amount Banner */}
         <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 flex items-center justify-between gap-3">
@@ -358,7 +367,7 @@ export const ExpenseDetailPopupModal: React.FC<ExpenseDetailPopupModalProps> = (
           </div>
 
           <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <span className="text-slate-500">Date & Time</span>
+            <span className="text-slate-500">Date and Time</span>
             <span className="font-mono font-semibold text-slate-900 tabular-nums">
               {formatDateTimeDDMMYYYY(expense.date, expense.createdAt)}
             </span>
@@ -515,8 +524,9 @@ export const ExpenseDetailPopupModal: React.FC<ExpenseDetailPopupModalProps> = (
             )}
           </div>
         </div>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };
 
@@ -569,39 +579,47 @@ export const TransferDetailPopupModal: React.FC<
     transfer.destinationAmount ?? transfer.sourceAmount ?? transfer.amount;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
-      onClick={onClose}
+    <ModalPortal
+      onClose={onClose}
+      align="sheet"
+      zIndexClass="z-[70]"
+      ariaLabel="Transfer details"
     >
       <div
-        className="w-full max-w-md max-h-[86dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
+        className="w-full sm:max-w-md max-h-[90dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
-                <span className="h-2 w-2 rounded-full bg-blue-600 shrink-0" />
-                {transferTitle}
-              </span>
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
-                Transfer
-              </span>
+        {/* Sticky Header */}
+        <div className="shrink-0 border-b border-slate-100 bg-white px-4 sm:px-5 pt-2.5 sm:pt-4 pb-3.5">
+          <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2.5 sm:hidden" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
+                  <span className="h-2 w-2 rounded-full bg-blue-600 shrink-0" />
+                  {transferTitle}
+                </span>
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                  Transfer
+                </span>
+              </div>
+              <p className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
+                {formatDateTimeDDMMYYYY(transfer.date, transfer.createdAt)}
+              </p>
             </div>
-            <p className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
-              {formatDateTimeDDMMYYYY(transfer.date, transfer.createdAt)}
-            </p>
-          </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 shrink-0"
-          >
-            Close
-          </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 shrink-0"
+            >
+              Close
+            </button>
+          </div>
         </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y p-4 sm:p-5 space-y-4">
 
         {/* Amount Banner */}
         <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 flex items-center justify-between gap-3">
@@ -635,7 +653,7 @@ export const TransferDetailPopupModal: React.FC<
           </div>
 
           <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <span className="text-slate-500">Date & Time</span>
+            <span className="text-slate-500">Date and Time</span>
             <span className="font-mono font-semibold text-slate-900 tabular-nums">
               {formatDateTimeDDMMYYYY(transfer.date, transfer.createdAt)}
             </span>
@@ -699,8 +717,9 @@ export const TransferDetailPopupModal: React.FC<
             </>
           )}
         </div>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };
 
@@ -763,39 +782,47 @@ export const IncomeDetailPopupModal: React.FC<IncomeDetailPopupModalProps> = ({
   const netRetained = Math.round((incNativeGross - totalDed) * 100) / 100;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
-      onClick={onClose}
+    <ModalPortal
+      onClose={onClose}
+      align="sheet"
+      zIndexClass="z-[70]"
+      ariaLabel="Income details"
     >
       <div
-        className="w-full max-w-lg max-h-[86dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
+        className="w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800">
-                <span className="h-2 w-2 rounded-full bg-emerald-600 shrink-0" />
-                {income.clientOrSource || 'Income'}
-              </span>
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
-                Income
-              </span>
+        {/* Sticky Header */}
+        <div className="shrink-0 border-b border-slate-100 bg-white px-4 sm:px-5 pt-2.5 sm:pt-4 pb-3.5">
+          <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2.5 sm:hidden" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800">
+                  <span className="h-2 w-2 rounded-full bg-emerald-600 shrink-0" />
+                  {income.clientOrSource || 'Income'}
+                </span>
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                  Income
+                </span>
+              </div>
+              <p className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
+                {formatDateTimeDDMMYYYY(income.date, income.createdAt)}
+              </p>
             </div>
-            <p className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
-              {formatDateTimeDDMMYYYY(income.date, income.createdAt)}
-            </p>
-          </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 shrink-0"
-          >
-            Close
-          </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 shrink-0"
+            >
+              Close
+            </button>
+          </div>
         </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y p-4 sm:p-5 space-y-4">
 
         {/* Amount Summary */}
         <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2 text-xs">
@@ -864,7 +891,7 @@ export const IncomeDetailPopupModal: React.FC<IncomeDetailPopupModalProps> = ({
           </div>
 
           <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <span className="text-slate-500">Date & Time</span>
+            <span className="text-slate-500">Date and Time</span>
             <span className="font-mono font-semibold text-slate-900 tabular-nums">
               {formatDateTimeDDMMYYYY(income.date, income.createdAt)}
             </span>
@@ -1012,7 +1039,8 @@ export const IncomeDetailPopupModal: React.FC<IncomeDetailPopupModalProps> = ({
             )}
           </div>
         )}
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

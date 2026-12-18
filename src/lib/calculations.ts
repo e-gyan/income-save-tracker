@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.29.3';
+export const APP_VERSION = '4.29.4';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.29.4',
+    date: '2026-12-18',
+    summary:
+      'Fixed all pop-up interfaces across every menu option by introducing a shared React Portal layer (ModalPortal) and removing persistent tab transform stacking contexts so tapping any card immediately opens its pop-up cleanly in the true screen viewport with smooth entrance animations, tiered nested z-index stacking, sticky headers with always-visible Close controls, Escape-key dismissal, and full workspace scroll locking.',
+  },
   {
     version: '4.29.3',
     date: '2026-12-18',

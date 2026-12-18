@@ -23,6 +23,7 @@ import {
   getFirebaseAuthDiagnostic,
 } from '../lib/firebase.ts';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
+import { ModalPortal } from './ModalPortal.tsx';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -510,10 +511,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      {/* Firebase Authentication Diagnostic & Setup Modal */}
+      {/* Firebase Authentication Diagnostic and Setup Modal */}
       {authDiagnostic && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4 backdrop-blur-xs overflow-hidden overscroll-none">
-          <div className="w-full max-w-lg max-h-[86dvh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl space-y-4">
+        <ModalPortal
+          onClose={() => setAuthDiagnostic(null)}
+          align="center"
+          zIndexClass="z-[75]"
+          ariaLabel={authDiagnostic.title}
+        >
+          <div
+            className="w-full max-w-lg max-h-[86dvh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="inline-block rounded-md bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-800">
@@ -584,7 +593,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </>
   );

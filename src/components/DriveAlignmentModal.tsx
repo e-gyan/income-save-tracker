@@ -20,6 +20,7 @@ import {
   resolveCategoryFromSubcategory,
 } from '../lib/driveAlignment.ts';
 import { ReconciliationTable } from './ReconciliationTable.tsx';
+import { ModalPortal } from './ModalPortal.tsx';
 import {
   connectGoogleDriveReadOnly,
   getDriveAccessToken,
@@ -818,13 +819,18 @@ export const DriveAlignmentModal: React.FC<DriveAlignmentModalProps> = ({
   const isBusy = isConnecting || isLoadingFile || isReconciling;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4 backdrop-blur-xs overflow-hidden overscroll-none"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="drive-alignment-title"
+    <ModalPortal
+      isOpen={isOpen}
+      onClose={onClose}
+      align="center"
+      zIndexClass="z-[65]"
+      backdropClassName="bg-slate-950/60 backdrop-blur-xs"
+      ariaLabel="Google Drive Record Alignment"
     >
-      <div className="flex h-[90dvh] sm:h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-2xl">
+      <div
+        className="flex h-[90dvh] sm:h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Top Modal Header */}
         <div className="flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 px-4 py-3.5 sm:px-6">
           <div className="min-w-0">
@@ -1270,13 +1276,13 @@ export const DriveAlignmentModal: React.FC<DriveAlignmentModalProps> = ({
                   style={{ backgroundColor: 'var(--app-accent)' }}
                   className="rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                 >
-                  Review & Apply ({counts.totalApproved})
+                  Review and Apply ({counts.totalApproved})
                 </button>
               </div>
             </div>
           )}
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

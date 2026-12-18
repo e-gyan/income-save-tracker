@@ -218,6 +218,7 @@ export default function App() {
   const [tabSlideDirection, setTabSlideDirection] = useState<
     'from-right' | 'from-left' | null
   >(null);
+  const tabSlideClearTimerRef = useRef<number | null>(null);
   const swipeStartTimeRef = useRef<number>(0);
   const [, startTransition] = useTransition();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -3190,8 +3191,18 @@ export default function App() {
         (item) => item.id === activeTabRef.current
       );
       const nextIdx = BOTTOM_NAV_ITEMS.findIndex((item) => item.id === nextTab);
+      if (tabSlideClearTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(tabSlideClearTimerRef.current);
+        tabSlideClearTimerRef.current = null;
+      }
       if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
         setTabSlideDirection(nextIdx > prevIdx ? 'from-right' : 'from-left');
+        if (typeof window !== 'undefined') {
+          tabSlideClearTimerRef.current = window.setTimeout(() => {
+            setTabSlideDirection(null);
+            tabSlideClearTimerRef.current = null;
+          }, 170);
+        }
       } else {
         setTabSlideDirection(null);
       }
@@ -3389,7 +3400,9 @@ export default function App() {
       Boolean(editingExpense) ||
       isDeductionAgentOpen ||
       isCleanSheetModalOpen ||
-      isDriveAlignmentOpen
+      isDriveAlignmentOpen ||
+      (typeof document !== 'undefined' &&
+        Boolean(document.querySelector('[data-modal-portal="true"]')))
     ) {
       return true;
     }
@@ -3580,6 +3593,7 @@ export default function App() {
       {/* Scrollable Main Workspace In-Between Static Top Header and Static Bottom Menu Bar */}
       <div
         ref={mainScrollRef}
+        data-workspace-scroll="true"
         onScroll={handleWorkspaceScroll}
         onTouchStart={handleWorkspaceTouchStart}
         onTouchMove={handleWorkspaceTouchMove}

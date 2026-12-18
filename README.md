@@ -1,4 +1,4 @@
-# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.29.3`)
+# Save N Know: Financial Allocation and Multi-Account Ledger (`v4.29.4`)
 
 **Save N Know** is an installable Progressive Web App (PWA) for personal and business capital allocation, multi-account ledger tracking, progressive budgeting and savings goals, flexible multi-currency FX management, Google Drive spreadsheet alignment and reconciliation, high-reasoning AI assistance, biometric security, and automated savings vaults. Built with React 19, TypeScript, Tailwind CSS v4, Express, and Firebase (Authentication and Cloud Firestore).
 
@@ -33,7 +33,7 @@
   - Activates only the 1 to 2 relevant skills on demand from 7 built-in skills (Affordability and Budget Guard, FX and Multi-Currency Advisor, Cash Flow and Runway Audit, Savings Vaults and Earnings, Spending and Recurring Optimizer, Record and Deduction Automation, and App Navigation and Workflows), showing active skill badges, actionable buttons, and strict out-of-context protection.
 - **Real-Time Multi-Device Sync and Fluid Mobile Navigation**:
   - Uses Cloud Firestore as the single source of truth with real-time `onSnapshot` listeners across all 6 data paths (`settings`, `accounts`, `incomes`, `expenses`, `transfers`, and `budgets`), automatic resume/reconnect server checks, optimistic saves, and a Retry Save safeguard.
-  - Delivers instant menu switching via lazy keep-alive tab panes (keeping visited tabs warm for sub-10ms switches while pausing renders on hidden tabs), immediate first-visit handoff with deduplicated FX caching, velocity-aware directional swipe navigation, viewport-locked mobile pop-up modals, `dd/mm/yyyy` date presets (including **Today** and **Custom Dates**), and session/Back-Forward state restoration.
+  - Delivers instant menu switching via lazy keep-alive tab panes (keeping visited tabs warm for sub-10ms switches while pausing renders on hidden tabs), immediate first-visit handoff with deduplicated FX caching, velocity-aware directional swipe navigation, root-portaled pop-up modals (`ModalPortal`) with smooth bottom-sheet and dialog entrance animations, sticky Close headers, tiered nested stacking, and full workspace scroll locking, `dd/mm/yyyy` date presets (including **Today** and **Custom Dates**), and session/Back-Forward state restoration.
 - **Customization, Imports, Drive Alignment, and Enterprise Security**:
   - Mobile-friendly categorized **IconPickerModal** blended with subcategory and theme colors for editing and proposing icons across Expense Subcategories, Income Sources, and Sources / Origins, plus 11 app color palettes and light/dark/scheduled themes.
   - CSV/Excel file import, Google Drive side-by-side reconciliation with Auto-map subcategories, targeted batch restore, WebAuthn biometric lock with backup passcode, Firebase ID token verification, pre-AI PII redaction, last-4 account number masking, strict Firestore `hasOnly` security rules, and full local cache wipe on sign-out.
@@ -82,7 +82,8 @@
 │       ├── AccountsView.tsx            # Operating Accounts, Savings Vaults, Transfer Funds, Group Credit and Debit modal, and searchable Account History modal
 │       ├── BudgetsView.tsx             # Multi-purpose Budgets and Goals view with progressive auto-recreate previews and searchable detail modals
 │       ├── SavingsDetailView.tsx       # Savings pillars and sub-bucket distribution across deductions and manual vault transfers
-│       ├── RecordCard.tsx              # Memoized transaction card rendering color-blended icons, dd/mm/yyyy dates, and detail pop-up modals
+│       ├── RecordCard.tsx              # Memoized transaction card rendering color-blended icons, dd/mm/yyyy dates, tactile tap feedback, and portaled detail sheets
+│       ├── ModalPortal.tsx             # Shared React Portal overlay ensuring all pop-ups render cleanly on document.body with tiered z-index stacking and Escape dismissal
 │       ├── EditExpenseModal.tsx        # Standalone expense editing modal
 │       ├── FloatingQuickActions.tsx    # Quick-add modals (Transfer Fund, Income, Expense) with FX controls and App Assistant launcher
 │       ├── DeductionAgentModal.tsx     # Minimalist App Assistant workspace (High / Standard / Fast Gemini 4 models, skill pills, Insights, and Actions)

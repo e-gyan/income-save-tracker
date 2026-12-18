@@ -1,4 +1,5 @@
 import React from 'react';
+import { ModalPortal } from './ModalPortal.tsx';
 
 interface ConfirmDeleteModalProps {
   isOpen: boolean;
@@ -20,9 +21,13 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4 overflow-hidden overscroll-none"
-      onClick={onCancel}
+    <ModalPortal
+      isOpen={isOpen}
+      onClose={onCancel}
+      align="center"
+      zIndexClass="z-[80]"
+      backdropClassName="bg-slate-900/40 backdrop-blur-xs"
+      ariaLabel={title}
     >
       <div
         className="w-full max-w-sm max-h-[86dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
@@ -55,6 +60,6 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

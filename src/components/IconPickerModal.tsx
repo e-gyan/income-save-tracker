@@ -3,6 +3,7 @@ import {
   CATEGORY_ICON_GROUPS,
   CategoryIcon,
 } from '../lib/categoryIcons.ts';
+import { ModalPortal } from './ModalPortal.tsx';
 
 interface IconPickerModalProps {
   isOpen: boolean;
@@ -47,9 +48,13 @@ export const IconPickerModal: React.FC<IconPickerModalProps> = ({
       : '#059669';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-      onClick={onClose}
+    <ModalPortal
+      isOpen={isOpen}
+      onClose={onClose}
+      align="sheet"
+      zIndexClass="z-[75]"
+      backdropClassName="bg-slate-900/45 backdrop-blur-xs"
+      ariaLabel={title}
     >
       <div
         className="w-full sm:max-w-lg max-h-[86dvh] sm:max-h-[84vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
@@ -169,6 +174,6 @@ export const IconPickerModal: React.FC<IconPickerModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

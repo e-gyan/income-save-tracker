@@ -30,6 +30,7 @@ import {
   activateAppAssistantSkills,
 } from '../lib/appAssistantSkills.ts';
 import { ActiveTab } from './Navigation.tsx';
+import { ModalPortal } from './ModalPortal.tsx';
 
 interface ChatMessage {
   id: string;
@@ -625,14 +626,18 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
     aiFollowUpPrompts.length > 0 ? aiFollowUpPrompts : intel.dynamicQuickPrompts;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-      onClick={onClose}
+    <ModalPortal
+      isOpen={isOpen}
+      onClose={onClose}
+      align="sheet"
+      zIndexClass="z-[65]"
+      ariaLabel="App Assistant"
     >
       <div
         className="w-full sm:max-w-3xl h-[88dvh] sm:h-[84vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2 sm:hidden shrink-0" />
         {/* Minimalist Agent Header */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 px-4 sm:px-5 py-3 bg-slate-50/70">
           <div className="min-w-0">
@@ -1161,6 +1166,6 @@ export const DeductionAgentModal: React.FC<DeductionAgentModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </ModalPortal>
   );
 };

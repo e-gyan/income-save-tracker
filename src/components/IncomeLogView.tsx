@@ -47,6 +47,7 @@ import {
   MarketFxSnapshot,
 } from '../lib/currencyService.ts';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal.tsx';
+import { ModalPortal } from './ModalPortal.tsx';
 import { WrapSelect } from './WrapSelect.tsx';
 import {
   buildAutomatedSavingsVaultDebitPlan,
@@ -3350,73 +3351,81 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
                     />
 
                     {isExpanded && (
-                      <div
-                        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-                        onClick={() => {
+                      <ModalPortal
+                        onClose={() => {
                           setEditingIncomeId(null);
                           toggleIncomeExpand(inc.id);
                         }}
+                        align="sheet"
+                        zIndexClass="z-[60]"
+                        ariaLabel="Income transaction details"
                       >
                         <div
-                          className="w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
+                          className="w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {/* Pop-up Header */}
-                          <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800">
-                                  <span className="h-2 w-2 rounded-full bg-emerald-600 shrink-0" />
-                                  {inc.clientOrSource || 'Income'}
-                                </span>
-                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
-                                  Income
-                                </span>
+                          {/* Sticky Pop-up Header */}
+                          <div className="shrink-0 border-b border-slate-100 bg-white px-4 sm:px-5 pt-2.5 sm:pt-4 pb-3.5">
+                            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2.5 sm:hidden" />
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800">
+                                    <span className="h-2 w-2 rounded-full bg-emerald-600 shrink-0" />
+                                    {inc.clientOrSource || 'Income'}
+                                  </span>
+                                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                                    Income
+                                  </span>
+                                </div>
+                                <p className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
+                                  {formatDateTimeDDMMYYYY(inc.date, inc.createdAt)}
+                                </p>
                               </div>
-                              <p className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
-                                {formatDateTimeDDMMYYYY(inc.date, inc.createdAt)}
-                              </p>
-                            </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
-                              {!isEditing && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleStartEditIncome(inc)}
-                                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      toggleIncomeExpand(inc.id);
-                                      setConfirmDeleteConfig({
-                                        title: 'Delete Income Transaction?',
-                                        message: `Delete "${inc.clientOrSource}" (${formatAmount(incNativeGross, incRecordCurr)})? Linked deductions and account balances will update.`,
-                                        confirmLabel: 'Delete',
-                                        onConfirm: () => onDeleteIncome(inc.id),
-                                      });
-                                    }}
-                                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                                  >
-                                    Delete
-                                  </button>
-                                </>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingIncomeId(null);
-                                  toggleIncomeExpand(inc.id);
-                                }}
-                                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                              >
-                                Close
-                              </button>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {!isEditing && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartEditIncome(inc)}
+                                      className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                                    >
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        toggleIncomeExpand(inc.id);
+                                        setConfirmDeleteConfig({
+                                          title: 'Delete Income Transaction?',
+                                          message: `Delete "${inc.clientOrSource}" (${formatAmount(incNativeGross, incRecordCurr)})? Linked deductions and account balances will update.`,
+                                          confirmLabel: 'Delete',
+                                          onConfirm: () => onDeleteIncome(inc.id),
+                                        });
+                                      }}
+                                      className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                    >
+                                      Delete
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingIncomeId(null);
+                                    toggleIncomeExpand(inc.id);
+                                  }}
+                                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                                >
+                                  Close
+                                </button>
+                              </div>
                             </div>
                           </div>
+
+                          {/* Scrollable Pop-up Body */}
+                          <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y p-4 sm:p-5 space-y-4">
 
                           {isEditing ? (
                             <div className="space-y-3 border-b border-slate-100 pb-4">
@@ -4152,8 +4161,9 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
                           </span>
                         </div>
                       </div>
+                          </div>
                         </div>
-                      </div>
+                      </ModalPortal>
                     )}
                   </React.Fragment>
                 );
@@ -4191,14 +4201,17 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
 
       {/* Where Should Net Income After Deductions Be Transferred? Modal */}
       {isNetTransferPromptOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden overscroll-none"
-          onClick={() => setIsNetTransferPromptOpen(false)}
+        <ModalPortal
+          onClose={() => setIsNetTransferPromptOpen(false)}
+          align="sheet"
+          zIndexClass="z-[70]"
+          ariaLabel="Transfer net income destination"
         >
           <div
             className="w-full sm:max-w-md max-h-[90dvh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />
             <div className="space-y-1 border-b border-slate-100 pb-3">
               <h3 className="font-display text-base font-semibold text-slate-900">
                 Where Should Net Income Be Transferred?
@@ -4488,12 +4501,12 @@ export const IncomeLogView: React.FC<IncomeLogViewProps> = ({
                   onClick={() => executeSaveIncomeRecord(draftNetTransferAccountId)}
                   className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Saving...' : 'Confirm & Save Income'}
+                  {isSubmitting ? 'Saving...' : 'Confirm and Save Income'}
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Delete Check Modal */}

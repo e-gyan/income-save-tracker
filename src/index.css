@@ -68,21 +68,86 @@
 
   .tab-slide-from-right {
     animation: tabSlideFromRight 140ms cubic-bezier(0.22, 1, 0.36, 1);
-    will-change: transform, opacity;
   }
 
   .tab-slide-from-left {
     animation: tabSlideFromLeft 140ms cubic-bezier(0.22, 1, 0.36, 1);
-    will-change: transform, opacity;
   }
 
-  /* Lock background scroll and prevent mobile pop-up modals from drifting or moving while scrolling */
+  /* Crisp native-feel pop-up modal entrance animations */
+  @keyframes modalBackdropIn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes modalSheetIn {
+    from {
+      opacity: 0.72;
+      transform: translate3d(0, 26px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes modalDialogIn {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 10px, 0) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  .modal-backdrop-in {
+    animation: modalBackdropIn 130ms ease-out;
+  }
+
+  [data-modal-portal="true"][data-modal-align="sheet"] > div {
+    animation: modalSheetIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [data-modal-portal="true"][data-modal-align="center"] > div {
+    animation: modalDialogIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @media (min-width: 640px) {
+    [data-modal-portal="true"][data-modal-align="sheet"] > div {
+      animation: modalDialogIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .modal-backdrop-in,
+    [data-modal-portal="true"] > div,
+    .tab-slide-from-right,
+    .tab-slide-from-left {
+      animation: none !important;
+    }
+  }
+
+  /* Lock background and workspace scroll whenever any pop-up modal is open */
+  body:has([data-modal-portal="true"]),
   body:has(.fixed.inset-0.z-50),
   body:has(.fixed.inset-0.z-\[100\]) {
     overflow: hidden !important;
     overscroll-behavior: none !important;
   }
 
+  body:has([data-modal-portal="true"]) [data-workspace-scroll="true"],
+  body:has(.fixed.inset-0.z-50) [data-workspace-scroll="true"] {
+    overflow-y: hidden !important;
+    overscroll-behavior: none !important;
+  }
+
+  [data-modal-portal="true"],
   .fixed.inset-0.z-50,
   .fixed.inset-0.z-\[100\] {
     overscroll-behavior: none;
@@ -90,12 +155,14 @@
     height: 100dvh;
   }
 
+  [data-modal-portal="true"] > div,
   .fixed.inset-0.z-50 > div {
     max-width: 100%;
     overflow-x: hidden;
     overscroll-behavior: contain;
   }
 
+  [data-modal-portal="true"] .overflow-y-auto,
   .fixed.inset-0.z-50 .overflow-y-auto,
   .fixed.inset-0.z-\[100\] .overflow-y-auto {
     overscroll-behavior-y: contain;
