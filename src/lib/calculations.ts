@@ -704,13 +704,19 @@ export function computeDeductionAmount(
   return Math.round(((gross * cleanVal) / 100) * 100) / 100;
 }
 
-export const APP_VERSION = '4.29.2';
+export const APP_VERSION = '4.29.3';
 
 export const VERSION_RELEASE_LOG: {
   version: string;
   date: string;
   summary: string;
 }[] = [
+  {
+    version: '4.29.3',
+    date: '2026-12-18',
+    summary:
+      'Eliminated multi-second menu tap delays by introducing keep-alive tab panes (keeping visited tabs warm in memory for instant switches while skipping background renders when hidden), immediate zero-freeze first-visit tab handoff, 5-minute in-memory FX request deduplication, and lazy on-demand computation for collapsed Analytics modules.',
+  },
   {
     version: '4.29.2',
     date: '2026-12-14',

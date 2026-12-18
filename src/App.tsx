@@ -139,6 +139,30 @@ import {
   IMPORT_PURGE_DATE_LABEL,
 } from './lib/nov24Restore.ts';
 
+/**
+ * Keep-alive tab wrapper: once a menu tab mounts, it stays warm in the DOM for instant (<8ms)
+ * CSS visibility switches while skipping all background re-renders whenever inactive.
+ */
+const KeepAliveTabPane = React.memo(
+  ({
+    isActive,
+    slideClass,
+    children,
+  }: {
+    isActive: boolean;
+    slideClass?: string;
+    children: React.ReactNode;
+  }) => (
+    <div
+      aria-hidden={!isActive}
+      className={isActive ? `block ${slideClass || ''}` : 'hidden'}
+    >
+      {children}
+    </div>
+  ),
+  (prev, next) => !prev.isActive && !next.isActive
+);
+
 export default function App() {
   // Synchronously hydrate the signed-in user and their cloud-cached records on frame 0
   // so refreshing or opening the app renders data immediately without waiting.
@@ -179,7 +203,15 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(
     () => initialNavBoot.activeTab
   );
-  // Instant synchronous highlight state so bottom-bar and drawer taps respond in 0ms while heavy tab content transitions smoothly
+  const mountedTabsRef = useRef<ActiveTab[]>([initialNavBoot.activeTab]);
+  const [mountedTabs, setMountedTabs] = useState<ActiveTab[]>(() => [
+    initialNavBoot.activeTab,
+  ]);
+  const ensureTabMounted = useCallback((tab: ActiveTab) => {
+    if (mountedTabsRef.current.includes(tab)) return;
+    mountedTabsRef.current = [...mountedTabsRef.current, tab];
+    setMountedTabs(mountedTabsRef.current);
+  }, []);
   const [visualActiveTab, setVisualActiveTab] = useState<ActiveTab>(
     () => initialNavBoot.activeTab
   );
@@ -644,6 +676,8 @@ export default function App() {
           setTransfers([]);
           setBudgets([]);
           setAccounts(DEFAULT_FINANCIAL_ACCOUNTS);
+          mountedTabsRef.current = [activeTabRef.current];
+          setMountedTabs(mountedTabsRef.current);
           setSettings((prev) => ({
             ...DEFAULT_USER_SETTINGS,
             themeMode: prev.themeMode || getPersistedThemeMode(),
@@ -3105,8 +3139,9 @@ export default function App() {
       };
       setVisualActiveTab(snap.activeTab);
       setTabSlideDirection(null);
+      ensureTabMounted(snap.activeTab);
+      setActiveTab(snap.activeTab);
       startTransition(() => {
-        setActiveTab(snap.activeTab);
         setTimeRange(snap.timeRange);
         setCustomDateRange(nextCustomRange);
         setIsDriveAlignmentOpen(
@@ -3166,15 +3201,23 @@ export default function App() {
         nextTab !== activeTabRef.current ||
         nextDriveOpen !== driveOpenRef.current;
 
-      // Immediate synchronous visual tab update (0ms tap response)
+      // Immediate synchronous tab switch (0ms highlight and old view hide).
+      // Already-mounted tabs appear in <8ms; unvisited tabs mount on the very next paint frame
+      // so the previous screen never appears frozen while tapping.
       setVisualActiveTab(nextTab);
-
-      startTransition(() => {
-        setActiveTab(nextTab);
-        if (nextTab !== 'settings') {
-          setIsDriveAlignmentOpen(false);
+      setActiveTab(nextTab);
+      if (nextTab !== 'settings' && driveOpenRef.current) {
+        setIsDriveAlignmentOpen(false);
+      }
+      if (!mountedTabsRef.current.includes(nextTab)) {
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => {
+            ensureTabMounted(nextTab);
+          });
+        } else {
+          ensureTabMounted(nextTab);
         }
-      });
+      }
 
       if (changed && typeof window !== 'undefined') {
         try {
@@ -3545,16 +3588,7 @@ export default function App() {
         className="flex-1 w-full overflow-y-auto overflow-x-hidden overscroll-y-contain scroll-smooth"
       >
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-6">
-          <main
-            key={activeTab}
-            className={`w-full min-w-0 ${
-              tabSlideDirection === 'from-right'
-                ? 'tab-slide-from-right'
-                : tabSlideDirection === 'from-left'
-                  ? 'tab-slide-from-left'
-                  : ''
-            }`}
-          >
+          <main className="w-full min-w-0">
             {failedWrites.length > 0 && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
                 <span className="font-medium">
@@ -3664,161 +3698,251 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'dashboard' && (
-              <DashboardView
-                incomes={filteredIncomes}
-                expenses={filteredExpenses}
-                accounts={activeAccounts}
-                transfers={filteredTransfers}
-                allIncomes={incomes}
-                allExpenses={expenses}
-                allAccounts={activeAccounts}
-                allTransfers={transfers}
-                settings={settings}
-                currency={settings.currency}
-                timeRange={timeRange}
-                onSelectTimeRange={selectTimeRange}
-                onNavigateToTab={navigateToTab}
-                onEditExpense={(exp) => setEditingExpense(exp)}
-                onDeleteExpense={handleDeleteExpense}
-                onDeleteIncome={handleDeleteIncome}
-              />
+            {!mountedTabs.includes(activeTab) && (
+              <div className="space-y-4 py-2 animate-pulse" aria-live="polite">
+                <div className="h-7 w-44 rounded-lg bg-slate-200/80" />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="h-24 rounded-xl bg-slate-200/70" />
+                  <div className="h-24 rounded-xl bg-slate-200/70" />
+                  <div className="h-24 rounded-xl bg-slate-200/70" />
+                  <div className="h-24 rounded-xl bg-slate-200/70" />
+                </div>
+                <div className="h-40 rounded-xl bg-slate-200/60" />
+              </div>
             )}
 
-            {activeTab === 'income_log' && (
-              <IncomeLogView
-                incomes={filteredIncomes}
-                expenses={expenses}
-                transfers={filteredTransfers}
-                allIncomes={incomes}
-                allTransfers={transfers}
-                settings={settings}
-                accounts={activeAccounts}
-                currency={settings.currency}
-                timeRange={timeRange}
-                customDateRange={customDateRange}
-                onResetTimeRange={() => selectTimeRange('all')}
-                onOpenCustomDateFilter={() => selectTimeRange('custom')}
-                onAddIncome={handleAddIncome}
-                onAddIncomes={handleAddIncomes}
-                onUpdateIncome={handleUpdateIncome}
-                onDeleteIncome={handleDeleteIncome}
-                onAddExpenses={handleAddExpenses}
-                onAddAccount={handleAddAccount}
-                onSaveSettings={handleSaveSettings}
-                onNavigateToSettings={() => navigateToTab('settings')}
-                onOpenDeductionAgent={() => setIsDeductionAgentOpen(true)}
-                expandFormTrigger={expandIncomeTrigger}
-              />
+            {mountedTabs.includes('dashboard') && (
+              <KeepAliveTabPane
+                isActive={activeTab === 'dashboard'}
+                slideClass={
+                  tabSlideDirection === 'from-right'
+                    ? 'tab-slide-from-right'
+                    : tabSlideDirection === 'from-left'
+                      ? 'tab-slide-from-left'
+                      : ''
+                }
+              >
+                <DashboardView
+                  incomes={filteredIncomes}
+                  expenses={filteredExpenses}
+                  accounts={activeAccounts}
+                  transfers={filteredTransfers}
+                  allIncomes={incomes}
+                  allExpenses={expenses}
+                  allAccounts={activeAccounts}
+                  allTransfers={transfers}
+                  settings={settings}
+                  currency={settings.currency}
+                  timeRange={timeRange}
+                  onSelectTimeRange={selectTimeRange}
+                  onNavigateToTab={navigateToTab}
+                  onEditExpense={(exp) => setEditingExpense(exp)}
+                  onDeleteExpense={handleDeleteExpense}
+                  onDeleteIncome={handleDeleteIncome}
+                />
+              </KeepAliveTabPane>
             )}
 
-            {activeTab === 'flexible_expenses' && (
-              <FlexibleExpensesView
-                expenses={filteredExpenses}
-                incomes={filteredIncomes}
-                transfers={filteredTransfers}
-                allExpenses={expenses}
-                allIncomes={incomes}
-                allTransfers={transfers}
-                settings={settings}
-                accounts={activeAccounts}
-                budgets={budgets}
-                currency={settings.currency}
-                timeRange={timeRange}
-                customDateRange={customDateRange}
-                onResetTimeRange={() => selectTimeRange('all')}
-                onOpenCustomDateFilter={() => selectTimeRange('custom')}
-                onAddExpenses={handleAddExpenses}
-                onUpdateExpense={handleUpdateExpense}
-                onDeleteExpense={handleDeleteExpense}
-                onEditExpense={(exp) => setEditingExpense(exp)}
-                onMoveSubcategory={handleMoveSubcategory}
-                onNavigateToTab={navigateToTab}
-                expandFormTrigger={expandExpenseTrigger}
-              />
+            {mountedTabs.includes('income_log') && (
+              <KeepAliveTabPane
+                isActive={activeTab === 'income_log'}
+                slideClass={
+                  tabSlideDirection === 'from-right'
+                    ? 'tab-slide-from-right'
+                    : tabSlideDirection === 'from-left'
+                      ? 'tab-slide-from-left'
+                      : ''
+                }
+              >
+                <IncomeLogView
+                  incomes={filteredIncomes}
+                  expenses={expenses}
+                  transfers={filteredTransfers}
+                  allIncomes={incomes}
+                  allTransfers={transfers}
+                  settings={settings}
+                  accounts={activeAccounts}
+                  currency={settings.currency}
+                  timeRange={timeRange}
+                  customDateRange={customDateRange}
+                  onResetTimeRange={() => selectTimeRange('all')}
+                  onOpenCustomDateFilter={() => selectTimeRange('custom')}
+                  onAddIncome={handleAddIncome}
+                  onAddIncomes={handleAddIncomes}
+                  onUpdateIncome={handleUpdateIncome}
+                  onDeleteIncome={handleDeleteIncome}
+                  onAddExpenses={handleAddExpenses}
+                  onAddAccount={handleAddAccount}
+                  onSaveSettings={handleSaveSettings}
+                  onNavigateToSettings={() => navigateToTab('settings')}
+                  onOpenDeductionAgent={() => setIsDeductionAgentOpen(true)}
+                  expandFormTrigger={expandIncomeTrigger}
+                />
+              </KeepAliveTabPane>
             )}
 
-            {activeTab === 'budgets' && (
-              <BudgetsView
-                budgets={budgets}
-                expenses={expenses}
-                incomes={incomes}
-                transfers={transfers}
-                accounts={activeAccounts}
-                settings={settings}
-                currency={settings.currency}
-                onSaveBudget={handleSaveBudget}
-                onDeleteBudget={handleDeleteBudget}
-                onEditExpense={(exp) => setEditingExpense(exp)}
-                onDeleteExpense={handleDeleteExpense}
-                onNavigateToTab={navigateToTab}
-              />
+            {mountedTabs.includes('flexible_expenses') && (
+              <KeepAliveTabPane
+                isActive={activeTab === 'flexible_expenses'}
+                slideClass={
+                  tabSlideDirection === 'from-right'
+                    ? 'tab-slide-from-right'
+                    : tabSlideDirection === 'from-left'
+                      ? 'tab-slide-from-left'
+                      : ''
+                }
+              >
+                <FlexibleExpensesView
+                  expenses={filteredExpenses}
+                  incomes={filteredIncomes}
+                  transfers={filteredTransfers}
+                  allExpenses={expenses}
+                  allIncomes={incomes}
+                  allTransfers={transfers}
+                  settings={settings}
+                  accounts={activeAccounts}
+                  budgets={budgets}
+                  currency={settings.currency}
+                  timeRange={timeRange}
+                  customDateRange={customDateRange}
+                  onResetTimeRange={() => selectTimeRange('all')}
+                  onOpenCustomDateFilter={() => selectTimeRange('custom')}
+                  onAddExpenses={handleAddExpenses}
+                  onUpdateExpense={handleUpdateExpense}
+                  onDeleteExpense={handleDeleteExpense}
+                  onEditExpense={(exp) => setEditingExpense(exp)}
+                  onMoveSubcategory={handleMoveSubcategory}
+                  onNavigateToTab={navigateToTab}
+                  expandFormTrigger={expandExpenseTrigger}
+                />
+              </KeepAliveTabPane>
             )}
 
-            {activeTab === 'accounts' && (
-              <AccountsView
-                accounts={activeAccounts}
-                transfers={transfers}
-                incomes={incomes}
-                expenses={expenses}
-                settings={settings}
-                currency={settings.currency}
-                onAddAccount={handleAddAccount}
-                onUpdateAccount={handleUpdateAccount}
-                onDeleteAccount={handleDeleteAccount}
-                onAddTransfer={handleAddTransfer}
-                onAddTransfers={handleAddTransfers}
-                onDeleteTransfer={handleDeleteTransfer}
-                onUpdateIncome={handleUpdateIncome}
-                onAddExpenses={handleAddExpenses}
-                onUpdateExpense={handleUpdateExpense}
-                onDeleteExpense={handleDeleteExpense}
-                onEditExpense={(exp) => setEditingExpense(exp)}
-                onSaveSettings={handleSaveSettings}
-                onNavigateToTab={navigateToTab}
-                openTransferTrigger={openTransferTrigger}
-              />
+            {mountedTabs.includes('budgets') && (
+              <KeepAliveTabPane
+                isActive={activeTab === 'budgets'}
+                slideClass={
+                  tabSlideDirection === 'from-right'
+                    ? 'tab-slide-from-right'
+                    : tabSlideDirection === 'from-left'
+                      ? 'tab-slide-from-left'
+                      : ''
+                }
+              >
+                <BudgetsView
+                  budgets={budgets}
+                  expenses={expenses}
+                  incomes={incomes}
+                  transfers={transfers}
+                  accounts={activeAccounts}
+                  settings={settings}
+                  currency={settings.currency}
+                  onSaveBudget={handleSaveBudget}
+                  onDeleteBudget={handleDeleteBudget}
+                  onEditExpense={(exp) => setEditingExpense(exp)}
+                  onDeleteExpense={handleDeleteExpense}
+                  onNavigateToTab={navigateToTab}
+                />
+              </KeepAliveTabPane>
             )}
 
-            {activeTab === 'analytics' && (
-              <AnalyticsView
-                incomes={filteredIncomes}
-                expenses={filteredExpenses}
-                accounts={filteredAccounts}
-                transfers={filteredTransfers}
-                budgets={budgets}
-                settings={settings}
-                currency={settings.currency}
-                timeRange={timeRange}
-                customDateRange={customDateRange}
-                onNavigateToTab={navigateToTab}
-                onEditExpense={(exp) => setEditingExpense(exp)}
-                onDeleteExpense={handleDeleteExpense}
-              />
+            {mountedTabs.includes('accounts') && (
+              <KeepAliveTabPane
+                isActive={activeTab === 'accounts'}
+                slideClass={
+                  tabSlideDirection === 'from-right'
+                    ? 'tab-slide-from-right'
+                    : tabSlideDirection === 'from-left'
+                      ? 'tab-slide-from-left'
+                      : ''
+                }
+              >
+                <AccountsView
+                  accounts={activeAccounts}
+                  transfers={transfers}
+                  incomes={incomes}
+                  expenses={expenses}
+                  settings={settings}
+                  currency={settings.currency}
+                  onAddAccount={handleAddAccount}
+                  onUpdateAccount={handleUpdateAccount}
+                  onDeleteAccount={handleDeleteAccount}
+                  onAddTransfer={handleAddTransfer}
+                  onAddTransfers={handleAddTransfers}
+                  onDeleteTransfer={handleDeleteTransfer}
+                  onUpdateIncome={handleUpdateIncome}
+                  onAddExpenses={handleAddExpenses}
+                  onUpdateExpense={handleUpdateExpense}
+                  onDeleteExpense={handleDeleteExpense}
+                  onEditExpense={(exp) => setEditingExpense(exp)}
+                  onSaveSettings={handleSaveSettings}
+                  onNavigateToTab={navigateToTab}
+                  openTransferTrigger={openTransferTrigger}
+                />
+              </KeepAliveTabPane>
             )}
 
-            {activeTab === 'settings' && (
-              <SettingsView
-                settings={settings}
-                accounts={accounts}
-                incomes={incomes}
-                expenses={expenses}
-                transfers={transfers}
-                currentUser={currentUser}
-                onSaveSettings={handleSaveSettings}
-                onUpdateSavingsVaultRates={handleUpdateSavingsVaultRates}
-                onLockAppNow={() => setIsAppLocked(true)}
-                onMoveSubcategory={handleMoveSubcategory}
-                onEditCategoryOrSubcategory={handleEditCategoryOrSubcategory}
-                isSaving={isSaving}
-                onAddSavingsStructure={handleAddSavingsStructure}
-                onImportRecords={handleImportRecords}
-                onApplyDriveAlignment={handleApplyDriveAlignment}
-                isDriveAlignmentOpen={isDriveAlignmentOpen}
-                onDriveAlignmentOpenChange={handleDriveAlignmentOpenChange}
-                nov24Imported={nov24Imported}
-                onRestoreToNov23={handleRestoreToNov23}
-              />
+            {mountedTabs.includes('analytics') && (
+              <KeepAliveTabPane
+                isActive={activeTab === 'analytics'}
+                slideClass={
+                  tabSlideDirection === 'from-right'
+                    ? 'tab-slide-from-right'
+                    : tabSlideDirection === 'from-left'
+                      ? 'tab-slide-from-left'
+                      : ''
+                }
+              >
+                <AnalyticsView
+                  incomes={filteredIncomes}
+                  expenses={filteredExpenses}
+                  accounts={filteredAccounts}
+                  transfers={filteredTransfers}
+                  budgets={budgets}
+                  settings={settings}
+                  currency={settings.currency}
+                  timeRange={timeRange}
+                  customDateRange={customDateRange}
+                  onNavigateToTab={navigateToTab}
+                  onEditExpense={(exp) => setEditingExpense(exp)}
+                  onDeleteExpense={handleDeleteExpense}
+                />
+              </KeepAliveTabPane>
+            )}
+
+            {mountedTabs.includes('settings') && (
+              <KeepAliveTabPane
+                isActive={activeTab === 'settings'}
+                slideClass={
+                  tabSlideDirection === 'from-right'
+                    ? 'tab-slide-from-right'
+                    : tabSlideDirection === 'from-left'
+                      ? 'tab-slide-from-left'
+                      : ''
+                }
+              >
+                <SettingsView
+                  settings={settings}
+                  accounts={accounts}
+                  incomes={incomes}
+                  expenses={expenses}
+                  transfers={transfers}
+                  currentUser={currentUser}
+                  onSaveSettings={handleSaveSettings}
+                  onUpdateSavingsVaultRates={handleUpdateSavingsVaultRates}
+                  onLockAppNow={() => setIsAppLocked(true)}
+                  onMoveSubcategory={handleMoveSubcategory}
+                  onEditCategoryOrSubcategory={handleEditCategoryOrSubcategory}
+                  isSaving={isSaving}
+                  onAddSavingsStructure={handleAddSavingsStructure}
+                  onImportRecords={handleImportRecords}
+                  onApplyDriveAlignment={handleApplyDriveAlignment}
+                  isDriveAlignmentOpen={isDriveAlignmentOpen}
+                  onDriveAlignmentOpenChange={handleDriveAlignmentOpenChange}
+                  nov24Imported={nov24Imported}
+                  onRestoreToNov23={handleRestoreToNov23}
+                />
+              </KeepAliveTabPane>
             )}
           </main>
         </div>

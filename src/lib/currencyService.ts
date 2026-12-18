@@ -62,6 +62,9 @@ export interface MarketFxSnapshot {
 
 const LOCAL_FX_CACHE_KEY = 'iaft_market_fx_snapshot_v2';
 const inMemoryFxSnapshots = new Map<string, MarketFxSnapshot>();
+const inMemoryFxFetchedAt = new Map<string, number>();
+const inFlightFxRequests = new Map<string, Promise<MarketFxSnapshot>>();
+const CLIENT_FX_TTL_MS = 5 * 60 * 1000; // 5 minutes in-memory dedupe to prevent redundant tab re-renders
 
 /**
  * Strictly rounds any numeric value to 2 decimal places (2-point floating).
@@ -155,51 +158,77 @@ export async function fetchMarketExchangeRates(
   const upperBase = (baseCurrency || 'USD').trim().toUpperCase();
   const provider: FxRateSource = rateProvider === 'bog' ? 'bog' : 'market';
   const cacheKey = `${upperBase}_${provider}`;
-  try {
-    const response = await fetch(
-      `/api/fx/rates?base=${encodeURIComponent(upperBase)}&source=${encodeURIComponent(provider)}`,
-      {
-        headers: { Accept: 'application/json' },
-      }
-    );
-    if (response.ok) {
-      const data = await response.json();
-      if (data && data.success && data.rates) {
-        const resolvedSource: MarketFxSnapshot['source'] =
-          data.source === 'bog_live' ||
-          data.source === 'bog_reference' ||
-          data.source === 'live_market' ||
-          data.source === 'fallback_market'
-            ? data.source
-            : provider === 'bog'
-              ? 'bog_reference'
-              : 'fallback_market';
-        const snapshot: MarketFxSnapshot = {
-          base: upperBase,
-          rates: data.rates,
-          rates2dp: data.rates2dp || {},
-          updatedAt: data.updatedAt || new Date().toISOString(),
-          source: resolvedSource,
-          rateProvider: provider,
-          sourceLabel: data.sourceLabel || getFxSourceLabel(provider),
-        };
-        inMemoryFxSnapshots.set(cacheKey, snapshot);
-        try {
-          localStorage.setItem(
-            `${LOCAL_FX_CACHE_KEY}_${cacheKey}`,
-            JSON.stringify(snapshot)
-          );
-        } catch {
-          // ignore storage errors
-        }
-        return snapshot;
-      }
-    }
-  } catch {
-    // Fallback to cached or baseline rates when offline
+
+  // Return exact cached object reference when fresh so React skips redundant re-renders on tab switches
+  const existingMem = inMemoryFxSnapshots.get(cacheKey);
+  const lastFetched = inMemoryFxFetchedAt.get(cacheKey) || 0;
+  if (existingMem && Date.now() - lastFetched < CLIENT_FX_TTL_MS) {
+    return existingMem;
   }
 
-  return getInitialFxSnapshot(upperBase, provider);
+  const pending = inFlightFxRequests.get(cacheKey);
+  if (pending) {
+    return pending;
+  }
+
+  const requestPromise = (async (): Promise<MarketFxSnapshot> => {
+    try {
+      const response = await fetch(
+        `/api/fx/rates?base=${encodeURIComponent(upperBase)}&source=${encodeURIComponent(provider)}`,
+        {
+          headers: { Accept: 'application/json' },
+        }
+      );
+      if (response.ok) {
+        const data = await response.json();
+        if (data && data.success && data.rates) {
+          const resolvedSource: MarketFxSnapshot['source'] =
+            data.source === 'bog_live' ||
+            data.source === 'bog_reference' ||
+            data.source === 'live_market' ||
+            data.source === 'fallback_market'
+              ? data.source
+              : provider === 'bog'
+                ? 'bog_reference'
+                : 'fallback_market';
+          const snapshot: MarketFxSnapshot = {
+            base: upperBase,
+            rates: data.rates,
+            rates2dp: data.rates2dp || {},
+            updatedAt: data.updatedAt || new Date().toISOString(),
+            source: resolvedSource,
+            rateProvider: provider,
+            sourceLabel: data.sourceLabel || getFxSourceLabel(provider),
+          };
+          inMemoryFxSnapshots.set(cacheKey, snapshot);
+          inMemoryFxFetchedAt.set(cacheKey, Date.now());
+          try {
+            localStorage.setItem(
+              `${LOCAL_FX_CACHE_KEY}_${cacheKey}`,
+              JSON.stringify(snapshot)
+            );
+          } catch {
+            // ignore storage errors
+          }
+          return snapshot;
+        }
+      }
+    } catch {
+      // Fallback to cached or baseline rates when offline
+    }
+
+    const fallback = getInitialFxSnapshot(upperBase, provider);
+    inMemoryFxSnapshots.set(cacheKey, fallback);
+    inMemoryFxFetchedAt.set(cacheKey, Date.now());
+    return fallback;
+  })();
+
+  inFlightFxRequests.set(cacheKey, requestPromise);
+  try {
+    return await requestPromise;
+  } finally {
+    inFlightFxRequests.delete(cacheKey);
+  }
 }
 
 /**

@@ -1247,7 +1247,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         : 0;
 
     const evaluatedBudgets =
-      budgets.length > 0
+      budgets.length > 0 && (!isKeyMetricsCollapsed || !isBudgetsCollapsed)
         ? evaluateAllBudgets(
             budgets,
             expenses,
@@ -1260,9 +1260,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             transfers
           )
         : [];
-    const activeBudgets = evaluatedBudgets.filter(
-      (b) => !b.budget.isExpiredDisabled
-    );
+    const activeBudgets =
+      evaluatedBudgets.length > 0
+        ? evaluatedBudgets.filter((b) => !b.budget.isExpiredDisabled)
+        : [];
+    const activeBudgetsCountFallback = budgets.filter(
+      (b) => !b.isArchivedPeriod && !b.isExpiredDisabled
+    ).length;
     const healthyBudgets = activeBudgets.filter(
       (b) => b.status === 'healthy'
     ).length;
@@ -1315,7 +1319,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       largestIncome,
       topCategory,
       topCategorySharePct,
-      activeBudgetsCount: activeBudgets.length,
+      activeBudgetsCount:
+        evaluatedBudgets.length > 0
+          ? activeBudgets.length
+          : activeBudgetsCountFallback,
       healthyBudgets,
       alertBudgets,
       totalBudgetLimitBase,
@@ -1337,6 +1344,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     fxSnapshot,
     analytics,
     savingsSummaries,
+    isKeyMetricsCollapsed,
+    isBudgetsCollapsed,
   ]);
 
   const maxQuarterGross = useMemo(
@@ -1370,9 +1379,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     return map;
   }, [recentExpensesSlice, settings, expenses]);
 
-  // Dedicated Budgets and Goals Performance Evaluation
+  // Dedicated Budgets and Goals Performance Evaluation (deferred until expanded)
   const evaluatedBudgetsList = useMemo(() => {
-    if (!budgets || budgets.length === 0) return [];
+    if (isBudgetsCollapsed || !budgets || budgets.length === 0) return [];
     return evaluateAllBudgets(
       budgets,
       expenses,
@@ -1389,9 +1398,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       }
       return b.usagePercentage - a.usagePercentage;
     });
-  }, [budgets, expenses, incomes, accounts, settings, fxSnapshot, transfers]);
+  }, [isBudgetsCollapsed, budgets, expenses, incomes, accounts, settings, fxSnapshot, transfers]);
 
-  // Multi-Currency and FX Exposure Intelligence
+  // Multi-Currency and FX Exposure Intelligence (lightweight when collapsed, full detail on expand)
   const fxExposureSummary = useMemo(() => {
     const map = new Map<
       string,
@@ -1434,24 +1443,26 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       );
     }
 
-    for (const inc of incomes) {
-      const acc = accounts.find((a) => a.id === inc.accountId);
-      const code = (inc.currency || getAccountCurrency(acc, currency)).toUpperCase();
-      const entry = ensure(code);
-      const amt = Number(inc.originalGrossAmount ?? inc.grossAmount ?? 0) || 0;
-      entry.nativeIncome = roundTo2Decimals(entry.nativeIncome + amt);
-    }
+    if (!isFxExposureCollapsed) {
+      for (const inc of incomes) {
+        const acc = accounts.find((a) => a.id === inc.accountId);
+        const code = (inc.currency || getAccountCurrency(acc, currency)).toUpperCase();
+        const entry = ensure(code);
+        const amt = Number(inc.originalGrossAmount ?? inc.grossAmount ?? 0) || 0;
+        entry.nativeIncome = roundTo2Decimals(entry.nativeIncome + amt);
+      }
 
-    for (const exp of allCombinedExpenses) {
-      if (exp.vaultAction === 'credit') continue;
-      const { currency: expCurr, nativeAmount } = getExpenseNativeAndBaseAmount(
-        exp,
-        settings,
-        accounts,
-        fxSnapshot
-      );
-      const entry = ensure(expCurr);
-      entry.nativeExpense = roundTo2Decimals(entry.nativeExpense + nativeAmount);
+      for (const exp of allCombinedExpenses) {
+        if (exp.vaultAction === 'credit') continue;
+        const { currency: expCurr, nativeAmount } = getExpenseNativeAndBaseAmount(
+          exp,
+          settings,
+          accounts,
+          fxSnapshot
+        );
+        const entry = ensure(expCurr);
+        entry.nativeExpense = roundTo2Decimals(entry.nativeExpense + nativeAmount);
+      }
     }
 
     const items = Array.from(map.values()).sort(
@@ -1463,10 +1474,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       foreignCount,
       sourceLabel: fxSnapshot.sourceLabel || getFxSourceLabel(settings.fxRateSource),
     };
-  }, [summaries, incomes, allCombinedExpenses, accounts, settings, currency, fxSnapshot]);
+  }, [isFxExposureCollapsed, summaries, incomes, allCombinedExpenses, accounts, settings, currency, fxSnapshot]);
 
-  // Recurring Occurrences and Spending Patterns Detection
+  // Recurring Occurrences and Spending Patterns Detection (computed on demand when expanded)
   const recurringPatterns = useMemo(() => {
+    if (isRecurringCollapsed) {
+      return { expenses: [], incomes: [], totalCount: 0 };
+    }
     const detectCadence = (dates: string[]): string => {
       if (dates.length < 2) return 'Single';
       const sortedMs = dates
@@ -1592,7 +1606,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       incomes: recurringIncomes,
       totalCount: recurringExpenses.length + recurringIncomes.length,
     };
-  }, [allCombinedExpenses, incomes, accounts, settings, expenses, fxSnapshot]);
+  }, [isRecurringCollapsed, allCombinedExpenses, incomes, accounts, settings, expenses, fxSnapshot]);
 
   const netCashFlowBase = roundTo2Decimals(
     analytics.totalGross - analytics.totalAllExpenses
@@ -1654,7 +1668,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             { id: 'analytics-recipients', label: 'Recipients', open: !isRecipientsCollapsed, setter: setIsRecipientsCollapsed },
             { id: 'analytics-vaults', label: 'Vaults', open: !isVaultsCollapsed, setter: setIsVaultsCollapsed },
             { id: 'analytics-sources', label: 'Income Sources', open: !isSourcesCollapsed, setter: setIsSourcesCollapsed },
-            { id: 'analytics-recurring', label: `Recurring (${recurringPatterns.totalCount})`, open: !isRecurringCollapsed, setter: setIsRecurringCollapsed },
+            { id: 'analytics-recurring', label: recurringPatterns.totalCount > 0 ? `Recurring (${recurringPatterns.totalCount})` : 'Recurring', open: !isRecurringCollapsed, setter: setIsRecurringCollapsed },
             { id: 'analytics-timeline', label: 'Timeline', open: !isTimelineCollapsed, setter: setIsTimelineCollapsed },
             { id: 'analytics-transactions', label: 'Transactions', open: !isRecentExpensesCollapsed, setter: setIsRecentExpensesCollapsed },
           ].map((mod) => (
